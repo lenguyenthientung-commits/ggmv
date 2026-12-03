@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Movie, MovieReview, WeekendSession } from './types/cinema';
+import { Movie, MovieReview, ReviewSubmission, WeekendSession } from './types/cinema';
+import { recalcAverage } from './utils/judging';
 import { INITIAL_MOVIES, INITIAL_SESSIONS } from './data/initialData';
 import { Header } from './components/Header';
 import { HeroBanner } from './components/HeroBanner';
@@ -30,7 +31,6 @@ export default function App() {
   const [sessions, setSessions] = useState<WeekendSession[]>(INITIAL_SESSIONS);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [cinemaModalMovie, setCinemaModalMovie] = useState<Movie | null>(null);
-  const [pendingScoreId, setPendingScoreId] = useState<string | null>(null);
   const [isRulesOpen, setIsRulesOpen] = useState(false);
   const [themeId, setThemeId] = useState<ThemeId>(() => loadTheme());
   const [mode, setMode] = useState<Mode>(() => loadMode());
@@ -299,45 +299,46 @@ export default function App() {
     }
   };
 
-  // Submit review
-  const handleSubmitReview = async (
+  // Submit one or more reviews in a single batch
+  const handleSubmitReviews = async (
     movieId: string,
-    rating: number,
-    comment: string,
-    badge: string,
-    author: string,
+    submissions: ReviewSubmission[],
     markWatched?: boolean
   ) => {
-    const finalComment = comment && comment.trim() ? comment.trim() : 'Đã xem và chấm điểm';
+    if (submissions.length === 0) return;
     const norm = (s: string) => s.trim().toLowerCase();
+    const now = Date.now();
 
     // Optimistic update
     setMovies(prev =>
       prev.map(m => {
         if (m.id !== movieId) return m;
         const reviews = [...(m.reviews || [])];
-        const existingIdx = reviews.findIndex(r => norm(r.author) === norm(author));
-        const newRev: MovieReview = {
-          id: existingIdx >= 0 ? reviews[existingIdx].id : `rev-${Date.now()}`,
-          author: author.trim(),
-          rating,
-          badge: badge || 'Siêu phẩm',
-          comment: finalComment,
-          createdAt: new Date().toISOString(),
-        };
-        if (existingIdx >= 0) reviews[existingIdx] = newRev;
-        else reviews.push(newRev);
-
         const updated: Movie = { ...m, reviews };
-        if (norm(author) === norm('Lil Teng')) updated.scoreTeng = rating;
-        if (norm(author) === norm('Lộc')) updated.scoreLoc = rating;
-        if (norm(author) === norm('Thành')) updated.scoreThanh = rating;
+
+        submissions.forEach((sub, idx) => {
+          const finalComment = sub.comment && sub.comment.trim() ? sub.comment.trim() : 'Đã xem và chấm điểm';
+          const existingIdx = reviews.findIndex(r => norm(r.author) === norm(sub.author));
+          const newRev: MovieReview = {
+            id: existingIdx >= 0 ? reviews[existingIdx].id : `rev-${now}-${idx}`,
+            author: sub.author.trim(),
+            rating: sub.rating,
+            badge: sub.badge || 'Siêu phẩm',
+            comment: finalComment,
+            createdAt: new Date().toISOString(),
+          };
+          if (existingIdx >= 0) reviews[existingIdx] = newRev;
+          else reviews.push(newRev);
+
+          if (norm(sub.author) === norm('Lil Teng')) updated.scoreTeng = sub.rating;
+          if (norm(sub.author) === norm('Lộc')) updated.scoreLoc = sub.rating;
+          if (norm(sub.author) === norm('Thành')) updated.scoreThanh = sub.rating;
+        });
 
         const jScores = [updated.scoreTeng, updated.scoreLoc, updated.scoreThanh].filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
-        if (jScores.length > 0) {
-          updated.scoreAvg = Number((jScores.reduce((a, b) => a + b, 0) / jScores.length).toFixed(2));
-          updated.statusBadge = '🎟️ Vé Vàng VIP';
-        }
+        if (jScores.length > 0) updated.statusBadge = '🎟️ Vé Vàng VIP';
+        recalcAverage(updated);
+
         if (markWatched) {
           updated.watched = true;
           if (!updated.watchedDate) updated.watchedDate = new Date().toISOString().split('T')[0];
@@ -350,7 +351,7 @@ export default function App() {
       const res = await fetch(`/api/movies/${movieId}/watched`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rating, comment, badge, author, markWatched }),
+        body: JSON.stringify({ reviews: submissions, markWatched }),
       });
       if (res.ok) {
         const updated = await res.json();
@@ -428,12 +429,11 @@ export default function App() {
     setActiveTab('sessions');
   };
 
-  // The wheel is spun on the day, so locking a film in means it is being watched now:
-  // it joins the ranking straight away and the scoring sheet opens there.
+  // Lock in a film from the wheel: assign it to the session, mark it watched, and go to Bảng vàng
+  // without auto-opening the rating modal (rating only opens when clicking the rating button).
   const handleLockIn = (movie: Movie) => {
     assignToSession(movie);
     if (!movie.watched) handleMarkWatched(movie);
-    setPendingScoreId(movie.id);
     setActiveTab('archive');
   };
 
@@ -585,7 +585,7 @@ export default function App() {
             onOpenAddModal={() => setIsAddModalOpen(true)}
             onResetData={handleResetData}
             onUpdateWatchUrl={handleUpdateWatchUrl}
-            onSubmitReview={handleSubmitReview}
+            onSubmitReviews={handleSubmitReviews}
             onDeleteReview={handleDeleteReview}
           />
         )}
@@ -598,7 +598,7 @@ export default function App() {
               currentUser={currentUser}
               onLockIn={handleLockIn}
               onOpenTrailer={(m) => setCinemaModalMovie(m)}
-              onSubmitReview={handleSubmitReview}
+              onSubmitReviews={handleSubmitReviews}
               onDeleteReview={handleDeleteReview}
               onEggsChanged={fetchEggs}
             />
@@ -624,11 +624,9 @@ export default function App() {
             movies={movies}
             currentUser={currentUser}
             onOpenRules={() => setIsRulesOpen(true)}
-            onSubmitReview={handleSubmitReview}
+            onSubmitReviews={handleSubmitReviews}
             onDeleteReview={handleDeleteReview}
             onUpdateJudgesScore={handleUpdateJudgesScore}
-            scoreMovieId={pendingScoreId}
-            onScoreOpened={() => setPendingScoreId(null)}
             eggEvents={eggEvents}
             onEggsChanged={fetchEggs}
           />

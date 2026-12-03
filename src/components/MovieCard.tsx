@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Movie } from '../types/cinema';
-import { ThumbsUp, Play, CalendarPlus, Check, Star, Trash2, ExternalLink, Tv, Edit3, MessageSquarePlus, X } from 'lucide-react';
+import { Movie, ReviewSubmission } from '../types/cinema';
+import { ThumbsUp, Play, CalendarPlus, Check, Star, Trash2, ExternalLink, Tv, Edit3, X } from 'lucide-react';
 import { sounds } from '../utils/soundEffects';
 import { Modal, ModalHeader } from './ui';
-import { BROTHERS_LIST } from './Header';
 import { genreReel } from '../easterEggs';
 import { markReelRead } from '../badges';
 import { countriesOf, countryName } from '../data/filmCountries';
+import { computeAverage } from '../utils/judging';
+import { RatingModal } from './RatingModal';
 
 interface MovieCardProps {
   movie: Movie;
@@ -17,7 +18,7 @@ interface MovieCardProps {
   onOpenTrailer: (movie: Movie) => void;
   onDeleteMovie: (movieId: string) => void;
   onUpdateWatchUrl?: (movieId: string, watchUrl: string) => void;
-  onSubmitReview?: (movieId: string, rating: number, comment: string, badge: string, author: string, markWatched?: boolean) => void;
+  onSubmitReviews?: (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => void;
   onDeleteReview?: (movieId: string, reviewId: string) => void;
 }
 
@@ -30,7 +31,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   onOpenTrailer,
   onDeleteMovie,
   onUpdateWatchUrl,
-  onSubmitReview,
+  onSubmitReviews,
   onDeleteReview,
 }) => {
   const [imageError, setImageError] = useState(false);
@@ -38,7 +39,6 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   const [isEditingWatchUrl, setIsEditingWatchUrl] = useState(false);
   const [watchUrlInput, setWatchUrlInput] = useState(movie.watchUrl || '');
   const [isRatingOpen, setIsRatingOpen] = useState(false);
-  const [markWatchedImmediately, setMarkWatchedImmediately] = useState(false);
 
   const reel = genreReel(movie);
   const wokenGenre = isDetailOpen && reel?.state === 'awake' ? reel.genre : null;
@@ -47,72 +47,6 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   }, [wokenGenre]);
 
   const myReview = movie.reviews?.find(r => r.author.toLowerCase() === currentUser.toLowerCase());
-  const [reviewScore, setReviewScore] = useState<number>(myReview ? myReview.rating : 7.5);
-  const [scoreInputStr, setScoreInputStr] = useState<string>(String(myReview ? myReview.rating : 7.5));
-  const [reviewAuthor, setReviewAuthor] = useState<string>(currentUser);
-  const [reviewBadge, setReviewBadge] = useState<string>(myReview?.badge || 'Siêu phẩm');
-  const [reviewComment, setReviewComment] = useState<string>(myReview?.comment || '');
-
-  const handleScoreChange = (newScore: number) => {
-    const clamped = Math.min(10, Math.max(0, Number(newScore.toFixed(2))));
-    setReviewScore(clamped);
-    setScoreInputStr(String(clamped));
-  };
-
-  const handleScoreInput = (raw: string) => {
-    if (raw === '' || raw === '.' || raw === ',') {
-      setScoreInputStr(raw);
-      return;
-    }
-
-    // Only allow digits and at most one decimal separator
-    if (!/^\d*[.,]?\d*$/.test(raw)) {
-      return;
-    }
-
-    const normalized = raw.replace(',', '.').trim();
-
-    // Limit to at most 2 decimal places (e.g. 8.67, 8.25)
-    const parts = normalized.split('.');
-    if (parts[1] && parts[1].length > 2) {
-      return;
-    }
-
-    const num = parseFloat(normalized);
-    if (isNaN(num)) {
-      return;
-    }
-
-    // Prevent number larger than 10 (immediately clamp to 10)
-    if (num > 10) {
-      setScoreInputStr('10');
-      setReviewScore(10);
-      return;
-    }
-
-    if (num < 0) {
-      setScoreInputStr('0');
-      setReviewScore(0);
-      return;
-    }
-
-    setScoreInputStr(raw);
-    setReviewScore(Number(num.toFixed(2)));
-  };
-
-  const handleScoreBlur = () => {
-    if (scoreInputStr === '' || scoreInputStr === '.' || scoreInputStr === ',') {
-      handleScoreChange(reviewScore);
-      return;
-    }
-    const normalized = scoreInputStr.replace(',', '.').trim();
-    const num = parseFloat(normalized);
-    if (isNaN(num)) {
-      handleScoreChange(reviewScore);
-    } else {
-      handleScoreChange(Math.min(10, Math.max(0, num)));
-    }
-  };
 
   const hasVoted = movie.votes?.includes(currentUser);
   const voteCount = movie.votes?.length || 0;
@@ -126,12 +60,11 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   );
   const allVotersDone = voters.length > 0 && unratedVoters.length === 0;
 
-  // Average review rating if watched
+  // Average rating across all people who rated
+  const computedAvg = computeAverage(movie);
   const avgRating =
-    typeof movie.scoreAvg === 'number'
-      ? (Number.isInteger(movie.scoreAvg) ? movie.scoreAvg.toString() : movie.scoreAvg.toFixed(2).replace(/0$/, ''))
-      : movie.reviews && movie.reviews.length > 0
-      ? Number((movie.reviews.reduce((acc, r) => acc + r.rating, 0) / movie.reviews.length).toFixed(2)).toString()
+    computedAvg !== null
+      ? (Number.isInteger(computedAvg) ? computedAvg.toString() : computedAvg.toFixed(2).replace(/0$/, ''))
       : null;
 
   const handleVoteClick = () => {
@@ -284,19 +217,11 @@ export const MovieCard: React.FC<MovieCardProps> = ({
                 <div className="pt-3 border-t-[1.5px] border-line">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      {onSubmitReview && (
+                      {onSubmitReviews && (
                         <button
                           type="button"
                           onClick={() => {
                             sounds.playVintageSwitch();
-                            const cur = movie.reviews?.find(r => r.author.toLowerCase() === currentUser.toLowerCase());
-                            const initialScore = cur ? cur.rating : (typeof movie.scoreAvg === 'number' ? movie.scoreAvg : 8);
-                            setReviewScore(initialScore);
-                            setScoreInputStr(String(initialScore));
-                            setReviewAuthor(currentUser);
-                            setReviewBadge(cur?.badge || 'Siêu phẩm');
-                            setReviewComment(cur?.comment || '');
-                            setMarkWatchedImmediately(false);
                             setIsRatingOpen(true);
                           }}
                           className={`btn btn-sm ${myReview ? 'bg-accent/15 border-accent text-accent font-bold' : ''}`}
@@ -506,224 +431,21 @@ export const MovieCard: React.FC<MovieCardProps> = ({
       )}
 
       {/* Rating & Review Modal */}
-      {isRatingOpen && (
-        <Modal onClose={() => setIsRatingOpen(false)} size="md" label={`Chấm điểm ${movie.title}`}>
-          <ModalHeader
-            kicker="Đánh giá & Xếp hạng"
-            title={`Chấm điểm: ${movie.title}`}
-            onClose={() => setIsRatingOpen(false)}
-          />
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              sounds.playWinnerFanfare();
-              const normalized = scoreInputStr.replace(',', '.').trim();
-              const parsed = parseFloat(normalized);
-              const finalScore = !isNaN(parsed)
-                ? Math.min(10, Math.max(0, Number(parsed.toFixed(2))))
-                : reviewScore;
-
-              onSubmitReview?.(
-                movie.id,
-                finalScore,
-                reviewComment.trim(),
-                reviewBadge,
-                reviewAuthor,
-                markWatchedImmediately
-              );
-              setIsRatingOpen(false);
-            }}
-            className="p-5 sm:p-6 space-y-4"
-          >
-            <div>
-              <label className="field-label" htmlFor="r-author">Người chấm điểm</label>
-              <select
-                id="r-author"
-                value={reviewAuthor}
-                onChange={(e) => {
-                  const nextAuthor = e.target.value;
-                  setReviewAuthor(nextAuthor);
-                  const existing = movie.reviews?.find(r => r.author.trim().toLowerCase() === nextAuthor.trim().toLowerCase());
-                  if (existing) {
-                    setReviewScore(existing.rating);
-                    setScoreInputStr(String(existing.rating));
-                    setReviewBadge(existing.badge || 'Siêu phẩm');
-                    setReviewComment(existing.comment || '');
-                  }
-                }}
-                className="input"
-              >
-                {BROTHERS_LIST.map((b) => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="field-label !mb-0" htmlFor="r-score-input">Điểm số (Thang 0 – 10)</label>
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1 bg-sunk/90 border border-line focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 rounded-lg px-2.5 py-0.5 transition-all shadow-inner">
-                    <input
-                      id="r-score-input"
-                      type="text"
-                      inputMode="decimal"
-                      maxLength={5}
-                      autoComplete="off"
-                      value={scoreInputStr}
-                      onChange={(e) => handleScoreInput(e.target.value)}
-                      onBlur={handleScoreBlur}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleScoreBlur();
-                        }
-                      }}
-                      className="w-16 bg-transparent text-right font-display text-[24px] font-bold text-accent tabular-nums focus:outline-none"
-                      placeholder="0.0"
-                      title="Gõ điểm trực tiếp (vd: 8.67, 8.25)"
-                    />
-                    <span className="text-accent text-[20px] font-bold select-none">★</span>
-                  </div>
-                  <span className="text-[12px] text-ink-3 font-semibold">
-                    {reviewScore === 0
-                      ? '💀 0 điểm (Rác phẩm)'
-                      : reviewScore <= 2
-                      ? '⚠️ Quá tệ'
-                      : reviewScore <= 4
-                      ? '👎 Dưới trung bình'
-                      : reviewScore <= 6
-                      ? '👌 Xem được'
-                      : reviewScore <= 8
-                      ? '👍 Khá hay'
-                      : reviewScore < 10
-                      ? '🔥 Cực đỉnh'
-                      : '👑 Kiệt tác'}
-                  </span>
-                </div>
-              </div>
-              <input
-                id="r-score"
-                type="range"
-                min="0"
-                max="10"
-                step="0.01"
-                value={reviewScore}
-                onChange={(e) => handleScoreChange(parseFloat(e.target.value))}
-                className="w-full h-2 rounded-lg cursor-pointer accent-accent"
-              />
-              <div className="grid grid-cols-6 gap-1.5 mt-2.5">
-                {[0, 2, 4, 6, 8, 10].map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => handleScoreChange(s)}
-                    className={`btn btn-sm !h-8 text-[13px] font-mono font-bold transition-all ${
-                      reviewScore === s ? 'btn-primary shadow-none' : ''
-                    }`}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-              <p className="text-[11.5px] text-ink-3 mt-1.5 italic">
-                💡 Có thể kéo mượt thanh trượt (bước 0.01) hoặc gõ trực tiếp điểm số lẻ như 8.67, 8.25 vào ô trên.
-              </p>
-            </div>
-
-            <div>
-              <div className="field-label">Huy hiệu cảm nhận</div>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  'Siêu phẩm',
-                  'Căng não',
-                  'Hài vãi',
-                  'Gây lú',
-                  'Bình thường',
-                  'Buồn ngủ',
-                  'Phí thời gian',
-                  'Xem xong trầm cảm',
-                  'Xem lại vẫn hay',
-                ].map((b) => (
-                  <button
-                    key={b}
-                    type="button"
-                    onClick={() => setReviewBadge(b)}
-                    className={`h-7 px-2.5 rounded-full border text-[12px] font-semibold transition-colors ${
-                      reviewBadge === b ? 'bg-ink text-paper border-ink' : 'border-line text-ink-2 hover:border-ink hover:text-ink'
-                    }`}
-                  >
-                    {b}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="field-label" htmlFor="r-comment">Cảm nhận (tùy chọn)</label>
-              <textarea
-                id="r-comment"
-                rows={2}
-                value={reviewComment}
-                onChange={(e) => setReviewComment(e.target.value)}
-                placeholder="Vài dòng cảm nhận nhanh về bộ phim cùng anh em..."
-                className="input"
-              />
-            </div>
-
-            <label className="flex items-start gap-2.5 cursor-pointer p-3 bg-sunk/60 rounded-md border border-line text-[12.5px] text-ink select-none hover:bg-sunk transition-colors">
-              <input
-                type="checkbox"
-                checked={markWatchedImmediately}
-                onChange={(e) => setMarkWatchedImmediately(e.target.checked)}
-                className="mt-0.5 rounded border-line accent-accent w-4 h-4 cursor-pointer"
-              />
-              <div>
-                <span className="font-bold text-ink">Chốt phim là ĐÃ XEM luôn</span>
-                <p className="mt-0.5 text-ink-3 text-[11.5px] leading-relaxed">
-                  {voters.length > 0
-                    ? `Nếu không tích, phim vẫn ở Kho Phim và sẽ tự động chốt khi tất cả ${voters.length} người vote chấm điểm xong.`
-                    : 'Nếu không tích, phim vẫn ở Kho Phim để các anh em khác có thể vào xem và chấm điểm.'}
-                </p>
-              </div>
-            </label>
-
-            <div className="flex items-center justify-between gap-2.5 pt-2">
-              {myReview && onDeleteReview ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm(`Xóa đánh giá của ${reviewAuthor}?`)) {
-                      sounds.playVintageSwitch();
-                      onDeleteReview(movie.id, myReview.id);
-                      setIsRatingOpen(false);
-                    }
-                  }}
-                  className="btn btn-quiet !text-stop"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Xóa đánh giá
-                </button>
-              ) : <div />}
-
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsRatingOpen(false)}
-                  className="btn btn-quiet"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                >
-                  Lưu đánh giá
-                </button>
-              </div>
-            </div>
-          </form>
-        </Modal>
+      {isRatingOpen && onSubmitReviews && (
+        <RatingModal
+          movie={movie}
+          currentUser={currentUser}
+          kicker="Đánh giá & Xếp hạng"
+          showMarkWatchedOption
+          markWatchedHint={
+            voters.length > 0
+              ? `Nếu không tích, phim vẫn ở Kho Phim và sẽ tự động chốt khi tất cả ${voters.length} người vote chấm điểm xong.`
+              : 'Nếu không tích, phim vẫn ở Kho Phim để các anh em khác có thể vào xem và chấm điểm.'
+          }
+          onClose={() => setIsRatingOpen(false)}
+          onSubmitReviews={onSubmitReviews}
+          onDeleteReview={onDeleteReview}
+        />
       )}
     </>
   );

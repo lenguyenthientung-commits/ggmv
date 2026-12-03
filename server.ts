@@ -437,10 +437,19 @@ async function startServer() {
     res.json(movie);
   }));
 
-  // Toggle Watched / Add Review
+  // Toggle Watched / Add Review(s)
   app.post('/api/movies/:id/watched', asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { watched, rating, comment, author, badge, markWatched } = req.body;
+    const { watched, rating, comment, author, badge, markWatched, reviews: incomingReviews } = req.body;
+    const batch: { author: string; rating: number; comment?: string; badge?: string }[] = Array.isArray(incomingReviews)
+      ? incomingReviews.filter(
+          (r): r is { author: string; rating: number; comment?: string; badge?: string } =>
+            r && typeof r.author === 'string' && r.author.trim() !== '' && r.rating !== undefined && r.rating !== null && Number.isFinite(Number(r.rating))
+        )
+      : (rating !== undefined && rating !== null && typeof author === 'string' && author.trim() !== '' && Number.isFinite(Number(rating))
+          ? [{ author, rating: Number(rating), comment, badge }]
+          : []);
+
     const movie = await updateDoc<Movie>(moviesCol, id, movie => {
       if (typeof watched === 'boolean') {
         movie.watched = watched;
@@ -451,31 +460,35 @@ async function startServer() {
         }
       }
 
-      if (rating !== undefined && rating !== null && author) {
+      if (batch.length > 0) {
         if (!movie.reviews) {
           movie.reviews = [];
         }
-        const trimmedAuthor = author.trim();
-        const existingIdx = movie.reviews.findIndex(r => r.author.trim().toLowerCase() === trimmedAuthor.toLowerCase());
-        const newReview: MovieReview = {
-          id: existingIdx >= 0 ? movie.reviews[existingIdx].id : `rev-${Date.now()}`,
-          author: trimmedAuthor,
-          rating: Number(rating),
-          badge: badge || 'Siêu phẩm',
-          comment: comment && comment.trim() ? comment.trim() : 'Đã xem và chấm điểm',
-          createdAt: new Date().toISOString(),
-        };
-        if (existingIdx >= 0) {
-          movie.reviews[existingIdx] = newReview;
-        } else {
-          movie.reviews.push(newReview);
-        }
-
-        // Sync individual judge scores if author is one of the three judges
         const norm = (s: string) => s.trim().toLowerCase();
-        if (norm(trimmedAuthor) === norm('Lil Teng')) movie.scoreTeng = Number(rating);
-        if (norm(trimmedAuthor) === norm('Lộc')) movie.scoreLoc = Number(rating);
-        if (norm(trimmedAuthor) === norm('Thành')) movie.scoreThanh = Number(rating);
+        const now = Date.now();
+        batch.forEach((item, idx) => {
+          const trimmedAuthor = item.author.trim();
+          const numericRating = Math.min(10, Math.max(0, Number(Number(item.rating).toFixed(2))));
+          const existingIdx = movie.reviews!.findIndex(r => norm(r.author) === norm(trimmedAuthor));
+          const newReview: MovieReview = {
+            id: existingIdx >= 0 ? movie.reviews![existingIdx].id : `rev-${now}-${idx}`,
+            author: trimmedAuthor,
+            rating: numericRating,
+            badge: item.badge || 'Siêu phẩm',
+            comment: item.comment && item.comment.trim() ? item.comment.trim() : 'Đã xem và chấm điểm',
+            createdAt: new Date().toISOString(),
+          };
+          if (existingIdx >= 0) {
+            movie.reviews![existingIdx] = newReview;
+          } else {
+            movie.reviews!.push(newReview);
+          }
+
+          // Sync individual judge scores if author is one of the three judges
+          if (norm(trimmedAuthor) === norm('Lil Teng')) movie.scoreTeng = numericRating;
+          if (norm(trimmedAuthor) === norm('Lộc')) movie.scoreLoc = numericRating;
+          if (norm(trimmedAuthor) === norm('Thành')) movie.scoreThanh = numericRating;
+        });
 
         const jScores = [movie.scoreTeng, movie.scoreLoc, movie.scoreThanh].filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
         if (jScores.length > 0) movie.statusBadge = '🎟️ Vé Vàng VIP';

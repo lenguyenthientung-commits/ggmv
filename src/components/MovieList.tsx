@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Movie } from '../types/cinema';
+import { Movie, ReviewSubmission } from '../types/cinema';
 import { MovieCard } from './MovieCard';
 import { Search, RotateCcw, Plus } from 'lucide-react';
 import { sounds } from '../utils/soundEffects';
@@ -19,7 +19,7 @@ interface MovieListProps {
   onOpenAddModal: () => void;
   onResetData: () => void;
   onUpdateWatchUrl?: (movieId: string, watchUrl: string) => void;
-  onSubmitReview?: (movieId: string, rating: number, comment: string, badge: string, author: string, markWatched?: boolean) => void;
+  onSubmitReviews?: (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => void;
   onDeleteReview?: (movieId: string, reviewId: string) => void;
 }
 
@@ -36,7 +36,7 @@ export const MovieList: React.FC<MovieListProps> = ({
   onOpenAddModal,
   onResetData,
   onUpdateWatchUrl,
-  onSubmitReview,
+  onSubmitReviews,
   onDeleteReview,
 }) => {
   const [activeFilterTab, setActiveFilterTab] = useState<FilterTab>('all');
@@ -177,7 +177,7 @@ export const MovieList: React.FC<MovieListProps> = ({
               onOpenTrailer={onOpenTrailer}
               onDeleteMovie={onDeleteMovie}
               onUpdateWatchUrl={onUpdateWatchUrl}
-              onSubmitReview={onSubmitReview}
+              onSubmitReviews={onSubmitReviews}
               onDeleteReview={onDeleteReview}
             />
           ))}

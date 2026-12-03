@@ -3,6 +3,7 @@
 // a rank or a veto. Everything shown here is derived from real, shared records.
 
 import { Movie } from './types/cinema';
+import { computeAverage } from './utils/judging';
 
 export type EggId =
   | 'NEAR_MISS'
@@ -62,22 +63,14 @@ export function judgeScores(movie: Movie): number[] {
   );
 }
 
-// Hall of fame ranking score: judges' average, else the members' review average, else 0.
-// A film only some judges have scored stays at 0 until the third score is in.
+// Hall of fame ranking score: average across all unique raters, else 0.
 // The archive sorts by this, and the House Edge tie clue reads the same number.
 export function rankScore(movie: Movie): number {
-  const judged = judgeScores(movie).length;
-  if (judged > 0 && judged < 3) return 0;
-  if (typeof movie.scoreAvg === 'number') return movie.scoreAvg;
-  return movie.reviews && movie.reviews.length > 0
-    ? movie.reviews.reduce((acc, r) => acc + r.rating, 0) / movie.reviews.length
-    : 0;
+  return computeAverage(movie) ?? 0;
 }
 
 function averageOf(movie: Movie): number | null {
-  if (typeof movie.scoreAvg === 'number') return movie.scoreAvg;
-  const scores = judgeScores(movie);
-  return scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+  return computeAverage(movie);
 }
 
 const normalizeTitle = (value: string) =>
