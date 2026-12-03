@@ -14,14 +14,39 @@ export function parseScoreInput(raw: string): number | null {
   return Number.isFinite(value) ? Math.min(10, Math.max(0, Number(value.toFixed(2)))) : null;
 }
 
-// The judges' average only exists once all three have scored; member reviews stand in while no judge has.
+// Collect one score per unique rater: legacy judge fields merged with all member reviews
+// (reviews take precedence for the same person so judges are never double-counted).
+export function allRaterScores(movie: Movie): number[] {
+  const byPerson = new Map<string, number>();
+  for (const [name, key] of JUDGES) {
+    const score = movie[key];
+    if (typeof score === 'number' && Number.isFinite(score)) {
+      byPerson.set(norm(name), score);
+    }
+  }
+  for (const rev of movie.reviews ?? []) {
+    if (typeof rev.rating === 'number' && Number.isFinite(rev.rating) && rev.author?.trim()) {
+      byPerson.set(norm(rev.author), rev.rating);
+    }
+  }
+  return Array.from(byPerson.values());
+}
+
+// Average across all people who have rated this movie (not limited to the 3 judges).
+export function computeAverage(movie: Movie): number | null {
+  const scores = allRaterScores(movie);
+  if (scores.length > 0) {
+    return Number((scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2));
+  }
+  return typeof movie.scoreAvg === 'number' && Number.isFinite(movie.scoreAvg)
+    ? movie.scoreAvg
+    : null;
+}
+
 export function recalcAverage(movie: Movie) {
-  const scores = JUDGES.map(([, key]) => movie[key]).filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
-  const reviews = movie.reviews ?? [];
-  if (scores.length === 3) {
-    movie.scoreAvg = Number((scores.reduce((a, b) => a + b, 0) / 3).toFixed(2));
-  } else if (scores.length === 0 && reviews.length > 0) {
-    movie.scoreAvg = Number((reviews.reduce((a, b) => a + b.rating, 0) / reviews.length).toFixed(2));
+  const scores = allRaterScores(movie);
+  if (scores.length > 0) {
+    movie.scoreAvg = Number((scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2));
   } else {
     delete movie.scoreAvg;
   }

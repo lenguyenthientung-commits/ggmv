@@ -7,6 +7,13 @@ export interface MovieReview {
   createdAt: string;
 }
 
+export interface ReviewSubmission {
+  author: string;
+  rating: number;
+  badge: string;
+  comment: string;
+}
+
 export interface Movie {
   id: string;
   title: string;
