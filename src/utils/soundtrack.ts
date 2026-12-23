@@ -313,7 +313,8 @@ class Soundtrack {
     else this.ctx.resume();
   };
 
-  start(): boolean {
+  // remember = false: borrowed for one show (Wrapped), the saved on/off choice stays as it was
+  start(remember = true): boolean {
     if (this.playing) return true;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return false;
@@ -336,7 +337,7 @@ class Soundtrack {
     this.night = night;
     this.loadScore();
     this.playing = true;
-    this.setPreference(true);
+    if (remember) this.setPreference(true);
     // Not awaited: without a user gesture the browser keeps this pending; the music simply
     // starts on the next gesture instead of blocking the UI state.
     ctx.resume().catch(() => {});
@@ -362,8 +363,8 @@ class Soundtrack {
     return true;
   }
 
-  stop() {
-    this.setPreference(false);
+  stop(remember = true) {
+    if (remember) this.setPreference(false);
     if (!this.ctx) return;
     clearInterval(this.timer);
     this.observer?.disconnect();

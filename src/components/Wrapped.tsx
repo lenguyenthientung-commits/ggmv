@@ -3,8 +3,12 @@ import { createPortal } from 'react-dom';
 import confetti from 'canvas-confetti';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { Movie } from '../types/cinema';
-import type { WrappedData } from '../utils/wrapped';
+import { buildPersonal, type WrappedData } from '../utils/wrapped';
 import { sounds } from '../utils/soundEffects';
+import { soundtrack } from '../utils/soundtrack';
+
+const SUSPENSE_MS = 3600;
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const fmt = (n: number, digits = 1) => n.toFixed(digits).replace('.', ',').replace(/^-(0,0+)$/, '$1');
 
@@ -25,15 +29,48 @@ const Headline: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <h2 className="display mt-3 text-[clamp(34px,6vw,68px)] leading-[1.18] text-balance break-words">{children}</h2>
 );
 
+// Lines that arrive one after another; `at` is in seconds
+const Line: React.FC<{ at: number; className?: string; children: React.ReactNode }> = ({ at, className = '', children }) => (
+  <div className={`wrap-line ${className}`} style={{ animationDelay: `${at}s` }}>{children}</div>
+);
+
+const CountUp: React.FC<{ to: number }> = ({ to }) => {
+  const [n, setN] = useState(() => (reducedMotion() ? to : 0));
+  useEffect(() => {
+    if (reducedMotion()) return;
+    const start = performance.now();
+    let frame = requestAnimationFrame(function tick(now) {
+      const p = Math.min(1, Math.max(0, now - start) / 1600);
+      setN(Math.round(to * (1 - (1 - p) ** 3)));
+      if (p < 1) frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [to]);
+  return (
+    <>
+      <span className="sr-only">{to}</span>
+      <span aria-hidden="true">{n}</span>
+    </>
+  );
+};
+
+const Quote: React.FC<{ text: string; by: string }> = ({ text, by }) => (
+  <figure className="border-l-[3px] border-accent pl-4">
+    <blockquote className="text-[17px] sm:text-[21px] leading-relaxed">“{text}”</blockquote>
+    <figcaption className="mt-1 text-[13px] text-night-ink/60">{by}</figcaption>
+  </figure>
+);
+
 // One film in the spotlight: poster, headline, and everyone's score
 const FilmSlide: React.FC<{
   kicker: string;
   film: WrappedData['top'][number];
   note: string;
+  posterClass?: string;
   children?: React.ReactNode;
-}> = ({ kicker, film, note, children }) => (
+}> = ({ kicker, film, note, posterClass = '', children }) => (
   <div className="flex flex-col sm:flex-row items-center gap-6 sm:gap-12">
-    <Poster movie={film.movie} className="w-[34vw] max-w-[150px] sm:w-[260px] sm:max-w-none shrink-0" />
+    <Poster movie={film.movie} className={`w-[34vw] max-w-[150px] sm:w-[260px] sm:max-w-none shrink-0 ${posterClass}`} />
     <div className="min-w-0 w-full">
       <Kicker>{kicker}</Kicker>
       <Headline>{film.movie.title}</Headline>
@@ -72,12 +109,26 @@ const RankList: React.FC<{ rows: { name: string; value: string; note: string }[]
   </ol>
 );
 
-function buildSlides(d: WrappedData): { id: string; node: React.ReactNode }[] {
+type Slide = { id: string; backdrop?: string; node: React.ReactNode };
+
+function buildSlides(d: WrappedData, viewer: string | undefined, revealed: boolean): Slide[] {
+  const first = d.watched[0];
+  const [, firstMonth, firstDay] = first.watchedDate!.split('-').map(Number);
+  const me = viewer ? buildPersonal(d, viewer) : null;
+  const sameFilm = d.worst && d.worst.movie.id === d.divided?.movie.id;
+  const dividedNote = d.divided &&
+    `${d.divided.scores[0].name} và ${d.divided.scores[d.divided.scores.length - 1].name} lệch nhau ${fmt(d.divided.spread, 2)} điểm.`;
   const [best, ...runnersUp] = d.top;
   const harsh = d.raters[0];
   const easy = d.raters[d.raters.length - 1];
   const lucky = d.proposers[0];
   const flop = d.proposers[d.proposers.length - 1];
+  const credits = [
+    lucky && ['Bàn tay vàng chọn phim', lucky.name],
+    harsh && ['Vai phản diện', `${harsh.name}, giám khảo gắt nhất`],
+    easy && ['Trái tim mềm nhất', easy.name],
+    best && ['Phim của năm', best.movie.title],
+  ].filter((c) => !!c);
 
   return [
     {
@@ -91,12 +142,27 @@ function buildSlides(d: WrappedData): { id: string; node: React.ReactNode }[] {
       ),
     },
     {
+      id: 'first',
+      backdrop: first.posterUrl,
+      node: (
+        <div className="flex flex-col items-center text-center">
+          <Poster movie={first} className="wrap-poster w-[36vw] max-w-[190px]" />
+          <Line at={0.8} className="mt-6"><Kicker>Mọi chuyện bắt đầu từ đây</Kicker></Line>
+          <Line at={1.2}><Headline>{first.title}</Headline></Line>
+          <Line at={2} className="mt-3 text-[17px] text-night-ink/70">
+            Ngày {firstDay} tháng {firstMonth}, phim đầu tiên của năm.
+            {d.watched.length > 1 && ` Sau đêm đó, hội mình còn ngồi lại với nhau thêm ${d.watched.length - 1} phim nữa.`}
+          </Line>
+        </div>
+      ),
+    },
+    {
       id: 'totals',
       node: (
         <div>
           <Kicker>Cả năm cộng lại</Kicker>
           <Headline>
-            <span className="text-accent">{d.watched.length} phim</span>, {d.hours} giờ ngồi cạnh nhau
+            <span className="text-accent"><CountUp to={d.watched.length} /> phim</span>, <CountUp to={d.hours} /> giờ ngồi cạnh nhau
           </Headline>
           <p className="mt-6 text-[18px] leading-relaxed text-night-ink/70">
             Tháng {d.busiest.month} cày nhiều nhất với {d.busiest.count} phim.
@@ -107,21 +173,23 @@ function buildSlides(d: WrappedData): { id: string; node: React.ReactNode }[] {
     },
     d.worst && {
       id: 'worst',
+      backdrop: d.worst.movie.posterUrl,
       node: (
         <FilmSlide
-          kicker="Phim điểm thấp nhất"
+          kicker={sameFilm ? 'Điểm thấp nhất, và cũng cãi nhau nhiều nhất' : 'Phim điểm thấp nhất'}
           film={d.worst}
-          note={`Trung bình ${fmt(d.worst.avg, 2)}. Người đề xuất: ${d.worst.movie.suggestedBy}.`}
+          note={`Trung bình ${fmt(d.worst.avg, 2)}. Người đề xuất: ${d.worst.movie.suggestedBy}.${sameFilm ? ` ${dividedNote}` : ''}`}
         />
       ),
     },
-    d.divided && {
+    d.divided && !sameFilm && {
       id: 'divided',
+      backdrop: d.divided.movie.posterUrl,
       node: (
         <FilmSlide
           kicker="Phim gây cãi nhau nhất"
           film={d.divided}
-          note={`${d.divided.scores[0].name} và ${d.divided.scores[d.divided.scores.length - 1].name} lệch nhau ${fmt(d.divided.spread, 2)} điểm.`}
+          note={dividedNote!}
         />
       ),
     },
@@ -157,10 +225,22 @@ function buildSlides(d: WrappedData): { id: string; node: React.ReactNode }[] {
         </div>
       ),
     },
-    best && {
+    best && !revealed && {
       id: 'best',
       node: (
+        <div className="text-center">
+          <Line at={0}><Kicker>Phim của năm {d.year}</Kicker></Line>
+          <Line at={0.6}><Headline>{d.watched.length} phim. Chỉ một phim đứng đầu.</Headline></Line>
+          <Line at={2} className="mt-5 text-[18px] text-night-ink/70">Và đó là…</Line>
+        </div>
+      ),
+    },
+    best && revealed && {
+      id: 'best',
+      backdrop: best.movie.posterUrl,
+      node: (
         <FilmSlide
+          posterClass="wrap-poster"
           kicker={`Phim của năm ${d.year}`}
           film={best}
           note={`Trung bình ${fmt(best.avg, 2)}. Người đề xuất: ${best.movie.suggestedBy}.`}
@@ -173,30 +253,78 @@ function buildSlides(d: WrappedData): { id: string; node: React.ReactNode }[] {
         </FilmSlide>
       ),
     },
+    d.quotes.length > 0 && {
+      id: 'quotes',
+      node: (
+        <div>
+          <Kicker>Có những phim xem xong còn ở lại</Kicker>
+          <div className="mt-7 space-y-8">
+            {d.quotes.map((q, i) => (
+              <Line key={q.name} at={0.4 + i * 1.3}><Quote text={q.text} by={`${q.name}, về ${q.title}`} /></Line>
+            ))}
+          </div>
+        </div>
+      ),
+    },
+    me && {
+      id: 'me',
+      backdrop: me.favourite.movie.posterUrl,
+      node: (
+        <div className="flex flex-col items-center text-center">
+          <Line at={0}><Kicker>Riêng gửi {me.name}</Kicker></Line>
+          <Poster movie={me.favourite.movie} className="wrap-poster mt-5 w-[30vw] max-w-[160px]" />
+          <Line at={0.7}><Headline>{me.favourite.movie.title}</Headline></Line>
+          <Line at={1.1} className="mt-3 text-[17px] text-night-ink/70">
+            Phim bạn cho điểm cao nhất năm nay: {fmt(me.favourite.score, 2)}.
+          </Line>
+          <Line at={2} className="mt-5 text-[17px] leading-relaxed">
+            Bạn đã chấm {me.scored} phim{me.proposed > 0 && ` và rủ cả hội xem ${me.proposed} phim`}.
+            {me.soulmate && ` Người hợp gu với bạn nhất là ${me.soulmate.name}, trung bình chỉ lệch ${fmt(me.soulmate.distance, 2)} điểm.`}
+          </Line>
+        </div>
+      ),
+    },
     {
       id: 'end',
       node: (
         <div className="text-center">
           <div className="flex flex-wrap justify-center gap-2">
-            {d.watched.map((m) => (
-              <Poster key={m.id} movie={m} className="w-[52px] sm:w-[84px]" />
+            {d.watched.map((m, i) => (
+              <Line key={m.id} at={i * 0.12}><Poster movie={m} className="w-[32px] sm:w-[60px]" /></Line>
             ))}
           </div>
-          <h2 className="display mt-8 text-[clamp(38px,7vw,80px)]">Hẹn anh em {d.year + 1}</h2>
+          <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3">
+            {credits.map(([role, name], i) => (
+              <Line key={role} at={2.2 + i * 0.7}>
+                <dt className="text-[13px] text-night-ink/60">{role}</dt>
+                <dd className="text-[18px] font-bold">{name}</dd>
+              </Line>
+            ))}
+          </dl>
+          <Line at={5.4} className="mt-5 text-[17px] text-night-ink/70">Phim nào rồi cũng hết. May mà hội mình còn phần tiếp theo.</Line>
+          <Line at={6.4}><h2 className="display mt-3 text-[clamp(38px,7vw,80px)]">Hẹn anh em {d.year + 1}</h2></Line>
         </div>
       ),
     },
   ].filter((s) => !!s);
 }
 
-export const Wrapped: React.FC<{ data: WrappedData; onClose: () => void }> = ({ data, onClose }) => {
+export const Wrapped: React.FC<{ data: WrappedData; viewer?: string; onClose: () => void }> = ({ data, viewer, onClose }) => {
   const [index, setIndex] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const slides = buildSlides(data);
+  const [revealed, setRevealed] = useState(reducedMotion);
+  const borrowedMusic = useRef(false);
+  const slides = buildSlides(data, viewer, revealed);
   const last = slides.length - 1;
   const current = slides[Math.min(index, last)];
 
   const go = (step: number) => {
+    // Rushing past the drum roll shows the winner instead of skipping it
+    if (step > 0 && current.id === 'best' && !revealed) return setRevealed(true);
+    // Leaving the cover is the user gesture browsers want before any music
+    if (index === 0 && step > 0 && !soundtrack.playing && !soundtrack.getPreference() && !sounds.getIsMuted()) {
+      borrowedMusic.current = soundtrack.start(false);
+    }
     const next = Math.min(last, Math.max(0, index + step));
     if (next === index) return;
     sounds.playVintageSwitch();
@@ -225,11 +353,28 @@ export const Wrapped: React.FC<{ data: WrappedData; onClose: () => void }> = ({ 
     };
   }, []);
 
+  useEffect(() => () => {
+    if (borrowedMusic.current) soundtrack.stop(false);
+  }, []);
+
+  // The film of the year: music steps back, three heartbeats, then the reveal
   useEffect(() => {
-    if (current.id === 'best') {
+    if (current.id !== 'best' || revealed) return;
+    soundtrack.duck(true);
+    const timers = [600, 1600, 2600].map((ms) => setTimeout(() => sounds.playHeartbeat(), ms));
+    timers.push(setTimeout(() => setRevealed(true), SUSPENSE_MS));
+    return () => {
+      timers.forEach(clearTimeout);
+      soundtrack.duck(false);
+    };
+  }, [current.id, revealed]);
+
+  useEffect(() => {
+    if (current.id === 'best' && revealed) {
+      sounds.playVintageWinnerFanfare();
       confetti({ particleCount: 140, spread: 100, origin: { y: 0.7 }, zIndex: 200, disableForReducedMotion: true });
     }
-  }, [current.id]);
+  }, [current.id, revealed]);
 
   // Portal: page effects put filters on <main>, which would trap a fixed overlay inside it
   return createPortal(
@@ -239,8 +384,17 @@ export const Wrapped: React.FC<{ data: WrappedData; onClose: () => void }> = ({ 
       role="dialog"
       aria-modal="true"
       aria-label={`Wrapped ${data.year}`}
-      className="on-night fixed inset-0 z-[100] flex flex-col bg-night text-night-ink overlay-enter outline-none"
+      className="on-night fixed inset-0 z-[100] isolate overflow-hidden flex flex-col bg-night text-night-ink overlay-enter outline-none"
     >
+      {current.backdrop && (
+        <img
+          key={current.backdrop}
+          src={current.backdrop}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="overlay-enter absolute inset-0 -z-10 w-full h-full object-cover blur-3xl brightness-[0.3]"
+        />
+      )}
       <div className="flex items-center gap-4 px-4 sm:px-8 pt-4">
         <div className="flex flex-1 gap-1.5" aria-hidden="true">
           {slides.map((s, i) => (
@@ -253,7 +407,7 @@ export const Wrapped: React.FC<{ data: WrappedData; onClose: () => void }> = ({ 
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <div key={current.id} className="enter min-h-full flex items-center justify-center px-5 sm:px-10 py-6" aria-live="polite">
+        <div key={current.id === 'best' ? `best-${revealed}` : current.id} className="enter min-h-full flex items-center justify-center px-5 sm:px-10 py-6" aria-live="polite">
           <div className="w-full max-w-4xl">{current.node}</div>
         </div>
       </div>
@@ -263,14 +417,14 @@ export const Wrapped: React.FC<{ data: WrappedData; onClose: () => void }> = ({ 
           <ChevronLeft className="w-4 h-4" />
           Trước
         </button>
-        <span className="num text-[13px] text-night-ink/60">
+        <span className="num whitespace-nowrap text-[13px] text-night-ink/60">
           {index + 1} / {slides.length}
         </span>
         {index === last ? (
           <button className="btn btn-primary" onClick={onClose}>Hết phim</button>
         ) : (
           <button className="btn btn-primary" onClick={() => go(1)}>
-            Tiếp
+            {index === 0 ? 'Chiếu phim' : 'Tiếp'}
             <ChevronRight className="w-4 h-4" />
           </button>
         )}

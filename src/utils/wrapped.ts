@@ -57,6 +57,14 @@ export function buildWrapped(movies: Movie[], year: number) {
     .map(([name, avgs]) => ({ name, avg: mean(avgs), films: avgs.length }))
     .sort((a, b) => b.avg - a.avg);
 
+  // Each judge's longest comment of the year: the one they put the most of themselves into
+  const quotes = raters.flatMap(({ name }) => {
+    const [longest] = watched
+      .flatMap((m) => (m.reviews ?? []).filter((r) => r.author === name && r.comment).map((r) => ({ name, text: r.comment, title: m.title })))
+      .sort((a, b) => b.text.length - a.text.length);
+    return longest ? [longest] : [];
+  });
+
   const [busiestMonth, busiestCount] = tally(watched.map((m) => m.watchedDate!.slice(5, 7)))[0];
 
   return {
@@ -70,7 +78,42 @@ export function buildWrapped(movies: Movie[], year: number) {
     divided: divided && spread(divided) > 0 ? { ...divided, spread: spread(divided) } : undefined,
     raters: raters.length > 1 ? raters : [],
     proposers: proposers.length > 1 ? proposers : [],
+    quotes,
   };
 }
 
 export type WrappedData = NonNullable<ReturnType<typeof buildWrapped>>;
+
+// One member's own year; null when they scored too few films to say anything about them
+export function buildPersonal({ watched }: WrappedData, name: string) {
+  const mine = watched.flatMap((movie) => {
+    const all = raterScores(movie);
+    const own = all.find((s) => s.name === name);
+    return own ? [{ movie, score: own.score, others: all.filter((s) => s.name !== name && isJudge(s.name)) }] : [];
+  });
+  if (mine.length < MIN_FILMS_RATED) return null;
+
+  const distances = new Map<string, number[]>();
+  mine.forEach(({ score, others }) =>
+    others.forEach((o) => distances.set(o.name, [...(distances.get(o.name) ?? []), Math.abs(o.score - score)])),
+  );
+  const [soulmate] = [...distances]
+    .filter(([, d]) => d.length >= MIN_FILMS_RATED)
+    .map(([mate, d]) => ({ name: mate, distance: mean(d) }))
+    .sort((a, b) => a.distance - b.distance);
+
+  return {
+    name,
+    scored: mine.length,
+    proposed: watched.filter((m) => m.suggestedBy === name).length,
+    favourite: [...mine].sort((a, b) => b.score - a.score)[0],
+    soulmate,
+  };
+}
+
+// Which year's Wrapped opens by itself: December shows this year, January the one just ended
+export function wrappedSeason(now: Date): number | null {
+  if (now.getMonth() === 11) return now.getFullYear();
+  if (now.getMonth() === 0) return now.getFullYear() - 1;
+  return null;
+}

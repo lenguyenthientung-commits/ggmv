@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Movie } from '../types/cinema';
-import { buildWrapped } from './wrapped';
+import { buildPersonal, buildWrapped, wrappedSeason } from './wrapped';
 
 const film = (title: string, date: string, by: string, scores: Record<string, number>, over: Partial<Movie> = {}) =>
   ({
     id: title, title, watched: true, watchedDate: date, suggestedBy: by, durationMinutes: 120, genres: ['Kịch tính'],
     reviews: Object.entries(scores).map(([author, rating]) => ({ id: author, author, rating, comment: '', createdAt: '' })),
-    scoreTeng: scores['Lil Teng'], scoreLoc: scores['Lộc'],
+    scoreTeng: scores['Lil Teng'], scoreLoc: scores['Lộc'], scoreThanh: scores['Thành'],
     ...over,
   }) as Movie;
 
@@ -57,4 +57,28 @@ test('unscored films still count, but give no rankings', () => {
   const w = buildWrapped([film('X', '2026-01-01', 'Lil Teng', {})], 2026)!;
   assert.equal(w.watched.length, 1);
   assert.deepEqual([w.top, w.worst, w.divided, w.raters, w.proposers], [[], undefined, undefined, [], []]);
+});
+
+test('quotes each judge at their longest', () => {
+  const say = (m: Movie, comment: string) => ({ ...m, reviews: m.reviews!.map((r) => (r.author === 'Lộc' ? { ...r, comment } : r)) });
+  const w = buildWrapped([say(movies[0], 'ngắn'), say(movies[1], 'dài hơn hẳn'), movies[2]], 2026)!;
+  assert.deepEqual(w.quotes, [{ name: 'Lộc', text: 'dài hơn hẳn', title: 'B' }]);
+});
+
+test('personal year: favourite, proposals and closest taste, or null with too few scores', () => {
+  const trio = [
+    film('P', '2026-10-01', 'Lộc', { 'Lil Teng': 5, Lộc: 8, Thành: 8.5 }),
+    film('Q', '2026-10-02', 'Thành', { 'Lil Teng': 5, Lộc: 9, Thành: 9 }),
+    film('R', '2026-10-03', 'Lộc', { 'Lil Teng': 9, Lộc: 7, Thành: 7, Nem: 7 }),
+  ];
+  const w = buildWrapped(trio, 2026)!;
+  const p = buildPersonal(w, 'Lộc')!;
+  assert.deepEqual([p.scored, p.proposed, p.favourite.movie.title, p.soulmate.name], [3, 2, 'Q', 'Thành']);
+  assert.equal(buildPersonal(w, 'Nem'), null);
+});
+
+test('opens by itself only in December and January', () => {
+  assert.equal(wrappedSeason(new Date(2026, 11, 1)), 2026);
+  assert.equal(wrappedSeason(new Date(2027, 0, 31)), 2026);
+  assert.equal(wrappedSeason(new Date(2027, 1, 1)), null);
 });

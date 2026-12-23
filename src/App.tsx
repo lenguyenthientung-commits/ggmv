@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Movie, MovieReview, ReviewSubmission, WeekendSession } from './types/cinema';
 import { recalcAverage } from './utils/judging';
+import { buildWrapped, wrappedSeason } from './utils/wrapped';
 import { INITIAL_MOVIES, INITIAL_SESSIONS } from './data/initialData';
 import { Header } from './components/Header';
 import { HeroBanner } from './components/HeroBanner';
@@ -11,6 +12,7 @@ import { WatchedArchive } from './components/WatchedArchive';
 import { AddMovieModal } from './components/AddMovieModal';
 import { CinemaScreenModal } from './components/CinemaScreenModal';
 import { MovieStats } from './components/MovieStats';
+import { Wrapped } from './components/Wrapped';
 import { MemberAchievements } from './components/MemberAchievements';
 import { CinemaRulesModal } from './components/CinemaRulesModal';
 import { ThemeId, Mode, loadTheme, loadMode, saveAppearance, applyAppearance } from './theme';
@@ -117,6 +119,18 @@ export default function App() {
   useEffect(() => {
     fetchEggs();
   }, [fetchEggs]);
+
+  // Wrapped opens by itself once per device, in season, and only on real data
+  const [wrappedYear, setWrappedYear] = useState<number | null>(null);
+  const wrapped = wrappedYear === null ? null : buildWrapped(movies, wrappedYear);
+  useEffect(() => {
+    const season = wrappedSeason(new Date());
+    if (moviesLoaded && season && !localStorage.getItem(`ggmv_wrapped_seen_${season}`)) setWrappedYear(season);
+  }, [moviesLoaded]);
+  const closeWrapped = () => {
+    localStorage.setItem(`ggmv_wrapped_seen_${wrappedYear}`, '1');
+    setWrappedYear(null);
+  };
 
   // Archive milestones are computed here, so this viewer is told about new ones here too
   useEffect(() => {
@@ -643,6 +657,7 @@ export default function App() {
         {activeTab === 'stats' && (
           <MovieStats
             movies={movies}
+            onOpenWrapped={setWrappedYear}
           />
         )}
       </main>
@@ -684,7 +699,12 @@ export default function App() {
 
       {curtainFor && worldById(curtainFor) && <WorldCurtain world={worldById(curtainFor)!} onDone={closeCurtain} />}
 
-      {toastQueue.length > 0 && findBadge(toastQueue[0], movies, eggEvents) && (
+      {/* No saved name means nobody picked who they are yet, so no personal slide */}
+      {wrapped && (
+        <Wrapped data={wrapped} viewer={localStorage.getItem('cinebro_user') ? currentUser : undefined} onClose={closeWrapped} />
+      )}
+
+      {!wrapped && toastQueue.length > 0 && findBadge(toastQueue[0], movies, eggEvents) && (
         <BadgeToast key={toastQueue[0]} badge={findBadge(toastQueue[0], movies, eggEvents)!} copy={badgeCopy(toastQueue[0])} onDone={dismissToast} />
       )}
       <FxLayer />
