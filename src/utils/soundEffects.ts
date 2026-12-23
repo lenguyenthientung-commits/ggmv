@@ -276,7 +276,7 @@ class VintageSoundEngine {
       const ctx = this.getContext();
       if (!ctx || !this.masterGain) return;
       const now = ctx.currentTime;
-      const seconds = 2.3;
+      const seconds = 3.1;
       const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
       const data = buffer.getChannelData(0);
       let crackle = 0;
