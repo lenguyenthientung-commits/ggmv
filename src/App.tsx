@@ -22,6 +22,7 @@ import { WorldCurtain } from './seasons/WorldCurtain';
 import { EggEvent, DEFAULT_HOUSE_NOTE, takeUnseenEvents, markSurface, hasCrossSurfaceVisit } from './easterEggs';
 import { ProjectorDust, IntermissionCard, BadgeToast, FxLayer, CinemaFactTrigger, HiddenCameo, ShibaUsher, SymmetryTitle, badgeCopy } from './components/EasterEggs';
 import { clubBadges, archiveBadgeIds, takeNewArchiveBadges, findBadge } from './badges';
+import { useSecretWatch } from './secretWatch';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<string>(() => {
@@ -147,6 +148,8 @@ export default function App() {
     window.addEventListener('ggmv:badge', onBadge);
     return () => window.removeEventListener('ggmv:badge', onBadge);
   }, []);
+
+  useSecretWatch({ tab: activeTab, themeId, mode, worldId: world?.id, screeningId: cinemaModalMovie?.id });
 
   // C4 footer credit: the wheel and the archive both visited in one sitting
   useEffect(() => {

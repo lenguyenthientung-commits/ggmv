@@ -659,6 +659,7 @@ const WORDS: [string, FxKind | null, SecretId][] = [
   ['redrum', 'mirror', 'REDRUM'],
   ['vertigo', 'vertigo', 'VERTIGO'],
   ['mcguffin', null, 'MCGUFFIN'],
+  ['tenet', 'mirror', 'TENET'],
 ];
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
@@ -680,6 +681,7 @@ export const FxLayer: React.FC = () => {
     };
 
     let keys: string[] = [];
+    let actionAt = 0;
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return;
       keys = [...keys, e.key.toLowerCase()].slice(-10);
@@ -690,6 +692,12 @@ export const FxLayer: React.FC = () => {
         return;
       }
       const typed = keys.join('');
+      if (typed.endsWith('action')) {
+        actionAt = Date.now();
+        playFx('projector');
+      } else if (typed.endsWith('cut') && Date.now() - actionAt < 60_000) {
+        unlockSecret('DIRECTOR');
+      }
       const hit = WORDS.find(([word]) => typed.endsWith(word));
       if (hit) {
         keys = [];

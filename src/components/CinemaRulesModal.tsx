@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Modal } from './ui';
 import { sounds } from '../utils/soundEffects';
+import { unlockSecret } from '../badges';
 
 export interface CinemaRuleItem {
   id: string;
@@ -249,6 +250,10 @@ export const CinemaRulesModal: React.FC<CinemaRulesModalProps> = ({ isOpen, onCl
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  useEffect(() => {
+    if (isOpen && view === last) unlockSecret('FINE_PRINT');
+  }, [isOpen, view, last]);
 
   if (!isOpen) return null;
 
