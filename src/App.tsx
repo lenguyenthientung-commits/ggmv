@@ -4,6 +4,7 @@ import { recalcAverage } from './utils/judging';
 import { buildWrapped, wrappedSeason } from './utils/wrapped';
 import { INITIAL_MOVIES, INITIAL_SESSIONS } from './data/initialData';
 import { Header } from './components/Header';
+import { Throwback } from './components/Throwback';
 import { HeroBanner } from './components/HeroBanner';
 import { MovieList } from './components/MovieList';
 import { RandomWheel } from './components/RandomWheel';
@@ -585,6 +586,8 @@ export default function App() {
             world={world}
           />
         )}
+
+        {activeTab === 'movies' && <Throwback movies={movies} onOpenArchive={() => setActiveTab('archive')} />}
 
         {/* Tab 1: Kho Phim (Watchlist Vault) */}
         {activeTab === 'movies' && (
