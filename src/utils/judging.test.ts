@@ -72,6 +72,15 @@ test('three real zeros are an average, not a missing score', () => {
   assert.equal(m.scoreAvg, 0);
 });
 
+test('clearing a judge score drops it from the average but keeps the review', () => {
+  const m = movie({ reviews: [review('Lộc', 2), review('Nem', 6)] });
+  applyJudgeScores(m, [9, 2, 9]);
+  assert.equal(m.scoreAvg, 6.5);
+  applyJudgeScores(m, [9, null, 9]);
+  assert.equal(m.scoreAvg, 8);
+  assert.equal(m.reviews![0].comment, 'hay');
+});
+
 test('a new score updates that judge\'s review and keeps the comment', () => {
   const m = movie({ reviews: [review('Lộc', 9), review('Nem', 5)] });
   applyJudgeScores(m, [null, 8, null]);

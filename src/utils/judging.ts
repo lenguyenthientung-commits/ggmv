@@ -16,6 +16,7 @@ export function parseScoreInput(raw: string): number | null {
 
 // Collect one score per unique rater: legacy judge fields merged with all member reviews
 // (reviews take precedence for the same person so judges are never double-counted).
+// A judge counts only while their sheet score is set: clearing it keeps the review's comment but drops the score.
 export function allRaterScores(movie: Movie): number[] {
   const byPerson = new Map<string, number>();
   for (const [name, key] of JUDGES) {
@@ -25,7 +26,9 @@ export function allRaterScores(movie: Movie): number[] {
     }
   }
   for (const rev of movie.reviews ?? []) {
-    if (typeof rev.rating === 'number' && Number.isFinite(rev.rating) && rev.author?.trim()) {
+    const who = norm(rev.author ?? '');
+    if (JUDGES.some(([name]) => norm(name) === who) && !byPerson.has(who)) continue;
+    if (typeof rev.rating === 'number' && Number.isFinite(rev.rating) && who) {
       byPerson.set(norm(rev.author), rev.rating);
     }
   }
