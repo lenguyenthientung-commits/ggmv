@@ -43,10 +43,13 @@ test('finds the most divisive film, the harsh rater and the best proposer', () =
   assert.deepEqual(w.proposers.map((p) => [p.name, p.avg]), [['Lil Teng', 8], ['Lộc', 7.5]]);
 });
 
-test('a guest score never decides the divisive film or who is harsh', () => {
+test('a guest score is kept but never counted', () => {
   const guest = film('E', '2026-12-05', 'Lil Teng', { 'Lil Teng': 10, Lộc: 9, Hoèn: 0 });
   const w = buildWrapped([...movies, guest], 2026)!;
   assert.equal(w.divided!.movie.title, 'C');
+  assert.equal(w.top[0].movie.title, 'E');
+  assert.equal(w.top[0].avg, 9.5);
+  assert.deepEqual(w.top[0].guests, [{ name: 'Hoèn', score: 0 }]);
   assert.deepEqual(w.raters.map((r) => [r.name, r.gap]), [['Lộc', -2.75], ['Lil Teng', 2.75]]);
 });
 

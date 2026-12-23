@@ -63,7 +63,7 @@ export function judgeScores(movie: Movie): number[] {
   );
 }
 
-// Hall of fame ranking score: average across all unique raters, else 0.
+// Hall of fame ranking score: average of the permanent judges, else 0.
 // The archive sorts by this, and the House Edge tie clue reads the same number.
 export function rankScore(movie: Movie): number {
   return computeAverage(movie) ?? 0;

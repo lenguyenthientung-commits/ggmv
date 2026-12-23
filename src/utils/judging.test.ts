@@ -16,7 +16,7 @@ test('reads typed scores, with either decimal mark', () => {
   assert.equal(parseScoreInput('.'), null);
 });
 
-test('averages whatever raters have scored without requiring all three judges', () => {
+test('averages whichever judges have scored without requiring all three judges', () => {
   const m = movie({ scoreAvg: 9 });
   applyJudgeScores(m, [10, null, null]);
   assert.equal(m.scoreTeng, 10);
@@ -29,12 +29,12 @@ test('averages whatever raters have scored without requiring all three judges', 
   assert.equal(rankScore(m), 8);
 });
 
-test('includes all people who rated without double-counting judges', () => {
+test('guests never count towards the average', () => {
   const m = movie({
     scoreTeng: 8,
     scoreLoc: 9,
     scoreThanh: 10,
-    scoreAvg: 9, // stale 3-judge average
+    scoreAvg: 8, // stale average that still counted the guests
     reviews: [
       review('Lil Teng', 8),
       review('Lộc', 9),
@@ -43,27 +43,27 @@ test('includes all people who rated without double-counting judges', () => {
       review('Nem', 6),
     ],
   });
-  assert.equal(computeAverage(m), 8);
-  assert.equal(rankScore(m), 8);
+  assert.equal(computeAverage(m), 9);
+  assert.equal(rankScore(m), 9);
   recalcAverage(m);
-  assert.equal(m.scoreAvg, 8);
+  assert.equal(m.scoreAvg, 9);
 });
 
-test('averages mix of judge and non-judge raters', () => {
+test('one judge and one guest: only the judge counts', () => {
   const m = movie({
     scoreTeng: 10,
     reviews: [review('Lil Teng', 10), review('Nem', 6)],
   });
   recalcAverage(m);
-  assert.equal(m.scoreAvg, 8);
-  assert.equal(rankScore(m), 8);
+  assert.equal(m.scoreAvg, 10);
+  assert.equal(rankScore(m), 10);
 });
 
-test('reviews alone produce an average when no judge has scored', () => {
-  const m = movie({ reviews: [review('Nem', 7), review('Hoèn', 8)] });
+test('guest scores alone give no average, even with a stale one stored', () => {
+  const m = movie({ scoreAvg: 7.5, reviews: [review('Nem', 7), review('Hoèn', 8)] });
+  assert.equal(computeAverage(m), null);
   recalcAverage(m);
-  assert.equal(m.scoreAvg, 7.5);
-  assert.equal(rankScore(m), 7.5);
+  assert.equal('scoreAvg' in m, false);
 });
 
 test('three real zeros are an average, not a missing score', () => {
@@ -75,9 +75,9 @@ test('three real zeros are an average, not a missing score', () => {
 test('clearing a judge score drops it from the average but keeps the review', () => {
   const m = movie({ reviews: [review('Lộc', 2), review('Nem', 6)] });
   applyJudgeScores(m, [9, 2, 9]);
-  assert.equal(m.scoreAvg, 6.5);
+  assert.equal(m.scoreAvg, 6.67);
   applyJudgeScores(m, [9, null, 9]);
-  assert.equal(m.scoreAvg, 8);
+  assert.equal(m.scoreAvg, 9);
   assert.equal(m.reviews![0].comment, 'hay');
 });
 
@@ -87,5 +87,5 @@ test('a new score updates that judge\'s review and keeps the comment', () => {
   assert.equal(m.reviews![0].rating, 8);
   assert.equal(m.reviews![0].comment, 'hay');
   assert.equal(m.reviews![1].rating, 5);
-  assert.equal(m.scoreAvg, 6.5);
+  assert.equal(m.scoreAvg, 8);
 });

@@ -25,7 +25,7 @@ const Headline: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <h2 className="display mt-3 text-[clamp(34px,6vw,68px)] leading-[1.18] text-balance break-words">{children}</h2>
 );
 
-// One film in the spotlight: poster, headline, and every rater's score
+// One film in the spotlight: poster, headline, and everyone's score
 const FilmSlide: React.FC<{
   kicker: string;
   film: WrappedData['top'][number];
@@ -43,6 +43,12 @@ const FilmSlide: React.FC<{
           <li key={s.name}>
             <div className="num text-[24px] font-bold">{fmt(s.score, 2)}</div>
             <div className="text-[13px] text-night-ink/60">{s.name}</div>
+          </li>
+        ))}
+        {film.guests.map((s) => (
+          <li key={s.name} className="text-night-ink/60">
+            <div className="num text-[24px]">{fmt(s.score, 2)}</div>
+            <div className="text-[13px]">{s.name} (khách mời)</div>
           </li>
         ))}
       </ul>

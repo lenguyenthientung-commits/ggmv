@@ -15,6 +15,7 @@ import {
 } from 'recharts';
 import { SectionHeader, Stat } from './ui';
 import { Wrapped } from './Wrapped';
+import { countedScores } from '../utils/judging';
 import { buildWrapped } from '../utils/wrapped';
 
 interface MovieStatsProps {
@@ -47,10 +48,7 @@ export const MovieStats: React.FC<MovieStatsProps> = ({ movies }) => {
   const totalMinutes = watchedMovies.reduce((acc, m) => acc + m.durationMinutes, 0);
   const totalHours = Math.round(totalMinutes / 60);
 
-  const allRatings: number[] = [];
-  watchedMovies.forEach((m) => {
-    m.reviews?.forEach((r) => allRatings.push(r.rating));
-  });
+  const allRatings = watchedMovies.flatMap(countedScores);
   const avgGroupRating = allRatings.length > 0
     ? (allRatings.reduce((a, b) => a + b, 0) / allRatings.length).toFixed(1)
     : '—';

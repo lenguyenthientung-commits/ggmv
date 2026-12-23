@@ -60,7 +60,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   );
   const allVotersDone = voters.length > 0 && unratedVoters.length === 0;
 
-  // Average rating across all people who rated
+  // Average of the permanent judges; guests are not counted
   const computedAvg = computeAverage(movie);
   const avgRating =
     computedAvg !== null

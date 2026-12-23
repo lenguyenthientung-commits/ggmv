@@ -38,21 +38,24 @@ export function raterScores(movie: Movie): { name: string; score: number }[] {
   return Array.from(byPerson.values());
 }
 
-export const allRaterScores = (movie: Movie): number[] => raterScores(movie).map((r) => r.score);
+// Guests' scores are shown but never counted
+export const countedScores = (movie: Movie): number[] =>
+  raterScores(movie).filter((r) => isJudge(r.name)).map((r) => r.score);
 
-// Average across all people who have rated this movie (not limited to the 3 judges).
+// Average of the permanent judges who have scored this movie.
 export function computeAverage(movie: Movie): number | null {
-  const scores = allRaterScores(movie);
+  const scores = countedScores(movie);
   if (scores.length > 0) {
     return Number((scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2));
   }
+  if (raterScores(movie).length > 0) return null; // guests only: a stored average may still include them
   return typeof movie.scoreAvg === 'number' && Number.isFinite(movie.scoreAvg)
     ? movie.scoreAvg
     : null;
 }
 
 export function recalcAverage(movie: Movie) {
-  const scores = allRaterScores(movie);
+  const scores = countedScores(movie);
   if (scores.length > 0) {
     movie.scoreAvg = Number((scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2));
   } else {

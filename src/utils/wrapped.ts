@@ -2,7 +2,7 @@
 import type { Movie } from '../types/cinema';
 import { isJudge, raterScores } from './judging';
 
-const MIN_RATERS = 2; // one lone score cannot crown or sink a film
+const MIN_JUDGES = 2; // one lone score cannot crown or sink a film
 const MIN_FILMS_RATED = 3; // films scored alongside others before calling someone harsh or easy
 const MIN_PROPOSED = 2;
 
@@ -24,23 +24,20 @@ export function buildWrapped(movies: Movie[], year: number) {
 
   const scored = watched
     .map((movie) => {
-      const scores = raterScores(movie).sort((a, b) => b.score - a.score);
-      return { movie, scores, avg: scores.length ? mean(scores.map((s) => s.score)) : 0 };
+      const all = raterScores(movie).sort((a, b) => b.score - a.score);
+      const scores = all.filter((s) => isJudge(s.name));
+      const guests = all.filter((s) => !isJudge(s.name)); // shown, never counted
+      return { movie, scores, guests, avg: scores.length ? mean(scores.map((s) => s.score)) : 0 };
     })
     .filter((f) => f.scores.length > 0);
-  const ranked = scored.filter((f) => f.scores.length >= MIN_RATERS).sort((a, b) => b.avg - a.avg);
+  const ranked = scored.filter((f) => f.scores.length >= MIN_JUDGES).sort((a, b) => b.avg - a.avg);
 
-  // Rows between people compare permanent judges only: a guest's lone 0/10 would decide them all
-  const judged = ranked
-    .map((f) => ({ ...f, scores: f.scores.filter((s) => isJudge(s.name)) }))
-    .filter((f) => f.scores.length >= MIN_RATERS);
-
-  const spread = (f: (typeof judged)[number]) => f.scores[0].score - f.scores[f.scores.length - 1].score;
-  const divided = [...judged].sort((a, b) => spread(b) - spread(a))[0];
+  const spread = (f: (typeof ranked)[number]) => f.scores[0].score - f.scores[f.scores.length - 1].score;
+  const divided = [...ranked].sort((a, b) => spread(b) - spread(a))[0];
 
   // Harsh or easy: how far a judge sits from the other judges on the same films
   const gaps = new Map<string, number[]>();
-  judged.forEach(({ scores }) =>
+  ranked.forEach(({ scores }) =>
     scores.forEach(({ name, score }) => {
       const others = scores.filter((s) => s.name !== name).map((s) => s.score);
       gaps.set(name, [...(gaps.get(name) ?? []), score - mean(others)]);

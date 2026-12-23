@@ -9,7 +9,7 @@ import {
   loadChainUnlocks, saveChainUnlock,
 } from '../easterEggs';
 import { ClassifiedArchive, AchievementHall, EndCard } from './EasterEggs';
-import { allRaterScores, computeAverage } from '../utils/judging';
+import { computeAverage, countedScores } from '../utils/judging';
 import { RatingModal } from './RatingModal';
 
 // Short archive tags for per-movie stories (the full copy lives in the classified archive)
@@ -135,7 +135,7 @@ export const WatchedArchive: React.FC<WatchedArchiveProps> = ({
         jp="ランキング"
         kicker="Hall of Fame"
         title="Bảng vàng"
-        description="Mọi phim đã chiếu, xếp theo điểm trung bình của tất cả thành viên đã chấm."
+        description="Mọi phim đã chiếu, xếp theo điểm trung bình của 3 giám khảo thường trực."
       >
         {onOpenRules && (
           <button
@@ -185,7 +185,7 @@ export const WatchedArchive: React.FC<WatchedArchiveProps> = ({
           {visibleMovies.map((movie) => {
             const rank = rankById.get(movie.id) ?? 0;
             const stories = movieStories(movie, eggEvents);
-            const raterCount = allRaterScores(movie).length;
+            const judgeCount = countedScores(movie).length;
             const avgScore = computeAverage(movie);
 
             return (
@@ -270,7 +270,7 @@ export const WatchedArchive: React.FC<WatchedArchiveProps> = ({
                         {avgScore !== null ? avgScore.toFixed(2) : '—'}
                       </div>
                       <div className="label mt-1.5">
-                        {raterCount > 0 ? `Điểm TB · ${raterCount} người` : 'Điểm TB'}
+                        {judgeCount > 0 ? `Điểm TB · ${judgeCount} giám khảo` : 'Điểm TB'}
                       </div>
                       {/* C6 The exact average: the score is untouched, the committee just declines comment */}
                       {stories.some(st => st.id === 'exact-average') && (
