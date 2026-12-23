@@ -8,6 +8,9 @@ const JUDGES = [
 
 const norm = (s: string) => s.trim().toLowerCase();
 
+// The three permanent judges; everyone else who scores a film is a guest
+export const isJudge = (name: string) => JUDGES.some(([judge]) => norm(judge) === norm(name));
+
 // A judge's score as typed: "8,5" and "8.5" both count, anything unreadable means not scored yet.
 export function parseScoreInput(raw: string): number | null {
   const value = parseFloat(raw.replace(',', '.'));
@@ -27,7 +30,7 @@ export function raterScores(movie: Movie): { name: string; score: number }[] {
   }
   for (const rev of movie.reviews ?? []) {
     const who = norm(rev.author ?? '');
-    if (JUDGES.some(([name]) => norm(name) === who) && !byPerson.has(who)) continue;
+    if (isJudge(who) && !byPerson.has(who)) continue;
     if (typeof rev.rating === 'number' && Number.isFinite(rev.rating) && who) {
       byPerson.set(who, { name: byPerson.get(who)?.name ?? rev.author.trim(), score: rev.rating });
     }

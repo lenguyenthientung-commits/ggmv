@@ -8,16 +8,17 @@ const film = (title: string, date: string, by: string, scores: Record<string, nu
   ({
     id: title, title, watched: true, watchedDate: date, suggestedBy: by, durationMinutes: 120, genres: ['Kịch tính'],
     reviews: Object.entries(scores).map(([author, rating]) => ({ id: author, author, rating, comment: '', createdAt: '' })),
+    scoreTeng: scores['Lil Teng'], scoreLoc: scores['Lộc'],
     ...over,
   }) as Movie;
 
 const movies = [
-  film('A', '2026-10-04', 'Nem', { Nem: 9, Hoèn: 8 }),
-  film('B', '2026-10-11', 'Nem', { Nem: 8, Hoèn: 7 }),
-  film('C', '2026-11-01', 'Hoèn', { Nem: 9, Hoèn: 1 }),
-  film('D', '2026-12-01', 'Hoèn', { Nem: 10 }),
-  film('Old', '2025-12-31', 'Nem', { Nem: 10, Hoèn: 10 }),
-  film('Queued', '2026-12-02', 'Nem', { Nem: 10, Hoèn: 10 }, { watched: false }),
+  film('A', '2026-10-04', 'Lil Teng', { 'Lil Teng': 9, Lộc: 8 }),
+  film('B', '2026-10-11', 'Lil Teng', { 'Lil Teng': 8, Lộc: 7 }),
+  film('C', '2026-11-01', 'Lộc', { 'Lil Teng': 9, Lộc: 1 }),
+  film('D', '2026-12-01', 'Lộc', { 'Lil Teng': 10 }),
+  film('Old', '2025-12-31', 'Lil Teng', { 'Lil Teng': 10, Lộc: 10 }),
+  film('Queued', '2026-12-02', 'Lil Teng', { 'Lil Teng': 10, Lộc: 10 }, { watched: false }),
 ];
 
 test('counts only films screened that year', () => {
@@ -38,18 +39,19 @@ test('finds the most divisive film, the harsh rater and the best proposer', () =
   const w = buildWrapped(movies, 2026)!;
   assert.equal(w.divided!.movie.title, 'C');
   assert.equal(w.divided!.spread, 8);
-  assert.deepEqual(w.raters.map((r) => r.name), ['Hoèn', 'Nem']);
-  assert.deepEqual(w.proposers.map((p) => [p.name, p.avg]), [['Nem', 8], ['Hoèn', 7.5]]);
+  assert.deepEqual(w.raters.map((r) => r.name), ['Lộc', 'Lil Teng']);
+  assert.deepEqual(w.proposers.map((p) => [p.name, p.avg]), [['Lil Teng', 8], ['Lộc', 7.5]]);
 });
 
-test('a guest who scored one film does not skew who is harsh', () => {
-  const guest = film('E', '2026-12-05', 'Nem', { Nem: 8, Hoèn: 7, Lộc: 0 });
+test('a guest score never decides the divisive film or who is harsh', () => {
+  const guest = film('E', '2026-12-05', 'Lil Teng', { 'Lil Teng': 10, Lộc: 9, Hoèn: 0 });
   const w = buildWrapped([...movies, guest], 2026)!;
-  assert.deepEqual(w.raters.map((r) => [r.name, r.gap]), [['Hoèn', -2.75], ['Nem', 2.75]]);
+  assert.equal(w.divided!.movie.title, 'C');
+  assert.deepEqual(w.raters.map((r) => [r.name, r.gap]), [['Lộc', -2.75], ['Lil Teng', 2.75]]);
 });
 
 test('unscored films still count, but give no rankings', () => {
-  const w = buildWrapped([film('X', '2026-01-01', 'Nem', {})], 2026)!;
+  const w = buildWrapped([film('X', '2026-01-01', 'Lil Teng', {})], 2026)!;
   assert.equal(w.watched.length, 1);
   assert.deepEqual([w.top, w.worst, w.divided, w.raters, w.proposers], [[], undefined, undefined, [], []]);
 });

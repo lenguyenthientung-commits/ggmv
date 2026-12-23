@@ -1,6 +1,6 @@
 // Run tests with: npx tsx --test src/utils/wrapped.test.ts
 import type { Movie } from '../types/cinema';
-import { raterScores } from './judging';
+import { isJudge, raterScores } from './judging';
 
 const MIN_RATERS = 2; // one lone score cannot crown or sink a film
 const MIN_FILMS_RATED = 3; // films scored alongside others before calling someone harsh or easy
@@ -30,24 +30,24 @@ export function buildWrapped(movies: Movie[], year: number) {
     .filter((f) => f.scores.length > 0);
   const ranked = scored.filter((f) => f.scores.length >= MIN_RATERS).sort((a, b) => b.avg - a.avg);
 
-  const spread = (f: (typeof ranked)[number]) => f.scores[0].score - f.scores[f.scores.length - 1].score;
-  const divided = [...ranked].sort((a, b) => spread(b) - spread(a))[0];
+  // Rows between people compare permanent judges only: a guest's lone 0/10 would decide them all
+  const judged = ranked
+    .map((f) => ({ ...f, scores: f.scores.filter((s) => isJudge(s.name)) }))
+    .filter((f) => f.scores.length >= MIN_RATERS);
 
-  // Harsh or easy: how far someone sits from the others on the same films. Only regular raters are compared,
-  // otherwise one guest's 0/10 makes everybody else look generous.
-  const regulars = new Set(
-    tally(ranked.flatMap((f) => f.scores.map((s) => s.name))).filter(([, n]) => n >= MIN_FILMS_RATED).map(([name]) => name),
-  );
+  const spread = (f: (typeof judged)[number]) => f.scores[0].score - f.scores[f.scores.length - 1].score;
+  const divided = [...judged].sort((a, b) => spread(b) - spread(a))[0];
+
+  // Harsh or easy: how far a judge sits from the other judges on the same films
   const gaps = new Map<string, number[]>();
-  ranked.forEach((f) => {
-    const scores = f.scores.filter((s) => regulars.has(s.name));
-    if (scores.length < MIN_RATERS) return;
+  judged.forEach(({ scores }) =>
     scores.forEach(({ name, score }) => {
       const others = scores.filter((s) => s.name !== name).map((s) => s.score);
       gaps.set(name, [...(gaps.get(name) ?? []), score - mean(others)]);
-    });
-  });
+    }),
+  );
   const raters = [...gaps]
+    .filter(([, g]) => g.length >= MIN_FILMS_RATED)
     .map(([name, g]) => ({ name, gap: mean(g), films: g.length }))
     .sort((a, b) => a.gap - b.gap);
 
