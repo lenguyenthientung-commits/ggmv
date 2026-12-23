@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import confetti from 'canvas-confetti';
 import { Movie, ReviewSubmission } from '../types/cinema';
 import { sounds } from '../utils/soundEffects';
+import { rareWeights } from '../utils/rareWeight';
 import { RotateCcw, Play, Check, Shuffle, Shield, X, ExternalLink, Star } from 'lucide-react';
 import { Modal, SectionHeader } from './ui';
 import { soundtrack } from '../utils/soundtrack';
@@ -10,6 +11,9 @@ import { RatingModal } from './RatingModal';
 
 // Secret "Kẻ do dự": spins since the last confirmed pick, kept across tab switches
 let unconfirmedSpins = 0;
+
+type WeightMode = 'votes' | 'even' | 'rare';
+const WEIGHT_LABEL: Record<WeightMode, string> = { votes: 'Theo vote', even: 'Chia đều', rare: 'Ưu tiên ít xem' };
 
 interface RandomWheelProps {
   movies: Movie[];
@@ -87,7 +91,7 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
   const [onlyUnwatched, setOnlyUnwatched] = useState(true);
   const [selectedGenre, setSelectedGenre] = useState<string>('all');
   const [maxDuration, setMaxDuration] = useState<number>(0);
-  const [weightedByVotes, setWeightedByVotes] = useState<boolean>(true);
+  const [weightMode, setWeightMode] = useState<WeightMode>('votes');
 
   // Spin State
   const [isSpinning, setIsSpinning] = useState(false);
@@ -184,8 +188,9 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
   const slices = useMemo(() => {
     if (eligibleMovies.length === 0) return [];
 
+    const rareWeight = rareWeights(movies);
     const weights = eligibleMovies.map((m) => {
-      const base = weightedByVotes ? Math.max(1, (m.votes?.length || 0) + 1) : 1;
+      const base = weightMode === 'votes' ? (m.votes?.length || 0) + 1 : weightMode === 'rare' ? rareWeight(m) : 1;
       return base * buffMultiplier(m);
     });
 
@@ -205,7 +210,7 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
         odds: weights[index] / totalWeight,
       };
     });
-  }, [eligibleMovies, weightedByVotes, recentThreeProposers, recentThreeGenres]);
+  }, [movies, eligibleMovies, weightMode, recentThreeProposers, recentThreeGenres]);
 
   // Draw the wheel: four flat tones (ink, accent, card, sunk) split by ink rules.
   // spot (0..1) dims every slice except the one under the pointer.
@@ -634,8 +639,9 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
         description="Kết quả là tuyệt đối. Không vừa ý thì giám khảo phải đốt một lá bài veto."
       >
         <div className="seg">
-          <button aria-pressed={weightedByVotes} onClick={() => { sounds.playVintageSwitch(); setWeightedByVotes(true); }}>Theo vote</button>
-          <button aria-pressed={!weightedByVotes} onClick={() => { sounds.playVintageSwitch(); setWeightedByVotes(false); }}>Chia đều</button>
+          {(Object.keys(WEIGHT_LABEL) as WeightMode[]).map((w) => (
+            <button key={w} aria-pressed={weightMode === w} disabled={isSpinning} onClick={() => { sounds.playVintageSwitch(); setWeightMode(w); }}>{WEIGHT_LABEL[w]}</button>
+          ))}
         </div>
         <div className="seg">
           <button aria-pressed={onlyUnwatched} onClick={() => { sounds.playVintageSwitch(); setOnlyUnwatched(true); }}>Chưa xem</button>
@@ -766,8 +772,14 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
           <div className="panel">
             <div className="flex items-center justify-between px-5 h-12 border-b-[1.5px] border-ink">
               <span className="label !text-ink">Tỷ lệ trúng</span>
-              <span className="label">{weightedByVotes ? 'Theo vote' : 'Chia đều'}</span>
+              <span className="label">{WEIGHT_LABEL[weightMode]}</span>
             </div>
+
+            {weightMode === 'rare' && (
+              <p className="mx-5 mt-4 px-3 py-2 rounded-md bg-sunk text-[13px] leading-snug">
+                Người có ít phim được xem và thể loại ít được xem thì tỷ lệ trúng cao hơn.
+              </p>
+            )}
 
             {restrictedProposer && (
               <p className="mx-5 mt-4 px-3 py-2 rounded-md bg-sunk text-[13px] leading-snug">
