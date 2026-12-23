@@ -61,6 +61,19 @@ html[data-theme="matcha"] { --color-accent: #2f9e5b; --color-on-accent: #ffffff;
 html[data-theme="sakura"] { --color-accent: #ff5c8a; --color-on-accent: #ffffff; --theme-ink: #2a1420; --theme-base: #170d13; }
 html[data-theme="neon"] { --color-accent: #8b5cf6; --color-on-accent: #ffffff; --theme-ink: #1c1233; --theme-base: #100b1e; }
 html[data-theme="mono"] { --color-accent: #16140f; --color-on-accent: #f2eee6; }
+/* Colors of the Year: pastels are deepened here so they read on paper; dark surfaces get their own accent below */
+html[data-theme="aqua"] { --color-accent: #2b8c90; --color-on-accent: #ffffff; --theme-ink: #0f2a2c; --theme-base: #0a1617; }
+html[data-theme="mocha"] { --color-accent: #a47864; --color-on-accent: #ffffff; --theme-ink: #2e1f18; --theme-base: #17100c; }
+html[data-theme="peach"] { --color-accent: #c8704a; --color-on-accent: #ffffff; --theme-ink: #35201a; --theme-base: #19100c; }
+html[data-theme="magenta"] { --color-accent: #bb2649; --color-on-accent: #ffffff; --theme-ink: #2d0f18; --theme-base: #19090e; }
+html[data-theme="peri"] { --color-accent: #6667ab; --color-on-accent: #ffffff; --theme-ink: #1e1e3c; --theme-base: #101020; }
+html[data-theme="classic"] { --color-accent: #0f4c81; --color-on-accent: #ffffff; --theme-ink: #0c2238; --theme-base: #08131f; }
+html[data-theme="coral"] { --color-accent: #e8503f; --color-on-accent: #ffffff; --theme-ink: #123238; --theme-base: #0b181b; }
+html[data-theme="greenery"] { --color-accent: #5f8a22; --color-on-accent: #ffffff; --theme-ink: #1f2a10; --theme-base: #10160a; }
+html[data-theme="serenity"] { --color-accent: #5b7cb8; --color-on-accent: #ffffff; --theme-ink: #3a2230; --theme-base: #17131c; }
+html[data-theme="marsala"] { --color-accent: #964f4c; --color-on-accent: #ffffff; --theme-ink: #2c1615; --theme-base: #180d0c; }
+html[data-theme="orchid"] { --color-accent: #ad5e99; --color-on-accent: #ffffff; --theme-ink: #2a1426; --theme-base: #170c15; }
+html[data-theme="emerald"] { --color-accent: #009473; --color-on-accent: #ffffff; --theme-ink: #0a2a23; --theme-base: #071712; }
 
 /* ---------- Dark mode ----------
    Paper becomes the theme's base, ink becomes paper-white. Every component
@@ -85,6 +98,19 @@ html[data-mode="dark"] {
   --color-stop: #ff5a4e;
 }
 html[data-mode="dark"][data-theme="mono"] { --color-accent: #f2eee6; --color-on-accent: #16140f; }
+/* Colors of the Year on dark: pastels at full strength, deep shades lifted. Seasonal worlds keep their own accent. */
+html[data-mode="dark"][data-theme="aqua"]:not([data-world]), html[data-theme="aqua"]:not([data-world]) .bg-night { --color-accent: #85ced1; --color-on-accent: #111111; }
+html[data-mode="dark"][data-theme="mocha"]:not([data-world]), html[data-theme="mocha"]:not([data-world]) .bg-night { --color-accent: #b98a74; --color-on-accent: #111111; }
+html[data-mode="dark"][data-theme="peach"]:not([data-world]), html[data-theme="peach"]:not([data-world]) .bg-night { --color-accent: #ffbe98; --color-on-accent: #111111; }
+html[data-mode="dark"][data-theme="magenta"]:not([data-world]), html[data-theme="magenta"]:not([data-world]) .bg-night { --color-accent: #e0466a; --color-on-accent: #ffffff; }
+html[data-mode="dark"][data-theme="peri"]:not([data-world]), html[data-theme="peri"]:not([data-world]) .bg-night { --color-accent: #8384c9; --color-on-accent: #111111; }
+html[data-mode="dark"][data-theme="classic"]:not([data-world]), html[data-theme="classic"]:not([data-world]) .bg-night { --color-accent: #4a90d0; --color-on-accent: #111111; }
+html[data-mode="dark"][data-theme="coral"]:not([data-world]), html[data-theme="coral"]:not([data-world]) .bg-night { --color-accent: #ff6f61; --color-on-accent: #111111; }
+html[data-mode="dark"][data-theme="greenery"]:not([data-world]), html[data-theme="greenery"]:not([data-world]) .bg-night { --color-accent: #88b04b; --color-on-accent: #111111; }
+html[data-mode="dark"][data-theme="serenity"]:not([data-world]), html[data-theme="serenity"]:not([data-world]) .bg-night { --color-accent: #93a9d1; --color-on-accent: #111111; }
+html[data-mode="dark"][data-theme="marsala"]:not([data-world]), html[data-theme="marsala"]:not([data-world]) .bg-night { --color-accent: #c46f6b; --color-on-accent: #111111; }
+html[data-mode="dark"][data-theme="orchid"]:not([data-world]), html[data-theme="orchid"]:not([data-world]) .bg-night { --color-accent: #c574b0; --color-on-accent: #111111; }
+html[data-mode="dark"][data-theme="emerald"]:not([data-world]), html[data-theme="emerald"]:not([data-world]) .bg-night { --color-accent: #12b08b; --color-on-accent: #111111; }
 
 @layer base {
   html { background: var(--color-paper); }

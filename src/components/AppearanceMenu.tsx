@@ -148,7 +148,7 @@ export const AppearanceMenu: React.FC<AppearanceMenuProps> = ({ themeId, setThem
                   role="radio"
                   aria-checked={active}
                   onClick={() => pickTheme(t.id)}
-                  className={`flex items-center gap-2.5 h-11 px-2.5 rounded-md border-[1.5px] text-left transition-colors ${
+                  className={`flex items-center gap-2 h-11 px-2 rounded-md border-[1.5px] text-left transition-colors ${
                     active ? 'border-ink bg-sunk' : 'border-transparent hover:bg-sunk'
                   }`}
                 >

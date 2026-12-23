@@ -1,7 +1,9 @@
 // Color theme + light/dark mode. Stored per viewer in localStorage; the inline
 // script in index.html applies the same attributes before first paint.
 
-export type ThemeId = 'auto' | 'gold' | 'redblue' | 'ocean' | 'matcha' | 'sakura' | 'neon' | 'mono';
+export type ThemeId = 'auto' | 'gold' | 'redblue' | 'ocean' | 'matcha' | 'sakura' | 'neon' | 'mono'
+  | 'aqua' | 'mocha' | 'peach' | 'magenta' | 'peri' | 'classic'
+  | 'coral' | 'greenery' | 'serenity' | 'marsala' | 'orchid' | 'emerald';
 export type Mode = 'light' | 'dark' | 'system';
 
 // `accent` / `ink` only drive the swatch preview; the real values live in index.css
@@ -14,6 +16,19 @@ export const THEMES: { id: ThemeId; name: string; accent: string; ink: string }[
   { id: 'sakura', name: 'Sakura', accent: '#ff5c8a', ink: '#2a1420' },
   { id: 'neon', name: 'Tím neon', accent: '#8b5cf6', ink: '#1c1233' },
   { id: 'mono', name: 'Đen trắng', accent: '#f2eee6', ink: '#16140f' },
+  // Pantone Colors of the Year (approximate hex)
+  { id: 'aqua', name: 'Aqua Splash ’27', accent: '#85ced1', ink: '#0f2a2c' },
+  { id: 'mocha', name: 'Mocha Mousse ’25', accent: '#a47864', ink: '#2e1f18' },
+  { id: 'peach', name: 'Peach Fuzz ’24', accent: '#ffbe98', ink: '#35201a' },
+  { id: 'magenta', name: 'Viva Magenta ’23', accent: '#bb2649', ink: '#2d0f18' },
+  { id: 'peri', name: 'Very Peri ’22', accent: '#6667ab', ink: '#1e1e3c' },
+  { id: 'classic', name: 'Classic Blue ’20', accent: '#0f4c81', ink: '#0c2238' },
+  { id: 'coral', name: 'Living Coral ’19', accent: '#ff6f61', ink: '#123238' },
+  { id: 'greenery', name: 'Greenery ’17', accent: '#88b04b', ink: '#1f2a10' },
+  { id: 'serenity', name: 'Serenity ’16', accent: '#93a9d1', ink: '#3a2230' },
+  { id: 'marsala', name: 'Marsala ’15', accent: '#964f4c', ink: '#2c1615' },
+  { id: 'orchid', name: 'Radiant Orchid ’14', accent: '#ad5e99', ink: '#2a1426' },
+  { id: 'emerald', name: 'Emerald ’13', accent: '#009473', ink: '#0a2a23' },
 ];
 
 const THEME_KEY = 'ggmv_theme';
