@@ -4,6 +4,7 @@ import { EggEvent } from '../easterEggs';
 import { SECRET_BADGES, loadSecrets, memberBadges, personalAchievements } from '../badges';
 import { BadgeMedal } from './EasterEggs';
 import { BROTHERS_LIST } from './Header';
+import { TasteProfile } from './TasteProfile';
 import { SectionHeader, Stat } from './ui';
 import { sounds } from '../utils/soundEffects';
 
@@ -50,6 +51,8 @@ export const MemberAchievements: React.FC<MemberAchievementsProps> = ({ movies, 
           );
         })}
       </div>
+
+      <TasteProfile name={selected} movies={movies} members={members} />
 
       <div className="grid grid-cols-3 gap-6 max-w-xl mb-12">
         <Stat value={`${earned}/${personal.length}`} label="Thành tích" accent />

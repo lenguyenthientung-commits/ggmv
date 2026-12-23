@@ -296,7 +296,7 @@ export interface PersonalAchievement extends BadgeDef {
   unit: string;
 }
 
-const proposedBy = (name: string, movies: Movie[]) => movies.filter((m) => m.suggestedBy?.trim() === name);
+export const proposedBy = (name: string, movies: Movie[]) => movies.filter((m) => m.suggestedBy?.trim() === name);
 const proposedWatched = (name: string, movies: Movie[]) => proposedBy(name, movies).filter((m) => m.watched);
 
 const PERSONAL: PersonalDef[] = [
