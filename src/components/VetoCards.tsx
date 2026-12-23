@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { sounds } from '../utils/soundEffects';
+import { startShader } from '../utils/shader';
 
 const JOKER = '/assets/joker.webp';
 const HAND = 3; // rule 2.3, same as VETO_CARDS_PER_MONTH in server.ts
@@ -27,23 +28,14 @@ export const VetoHand: React.FC<{ judge: string; count: number; disabled: boolea
 
 // The stage is drawn at 1.5x; the card sits in its centre (332 x 504)
 const STAGE_W = 720, STAGE_H = 960;
-const IGNITE = 750, BURNT = 3300, END = 4000;
-
-const VERTEX = 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }';
+const IGNITE = 950, BURNT = 3100, MELT = 2100, MELTED = 4100, END = 4900;
 
 // Fire: every pixel looks down a turbulent path for burning paper; what it finds is its heat,
 // and heat is coloured like a hot body (dark red, orange, yellow, white).
 const FRAGMENT = `
-precision highp float;
-uniform sampler2D card, grain;
-uniform float time, front, power;
+uniform sampler2D card, poster;
+uniform float time, front, power, cold, shown, melt, lamp;
 const vec2 SIZE = vec2(332.0, 504.0);
-
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  return texture2D(grain, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0).r;
-}
-float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
 // When each point of the paper burns, 0 to 1: bottom to top with a ragged front
 float order(vec2 q) {
@@ -52,6 +44,27 @@ float order(vec2 q) {
 float inside(vec2 q) {
   vec2 e = min(q, SIZE - q);
   return smoothstep(0.0, 3.0, min(e.x, e.y));
+}
+
+// The poster jams in the projector gate: it browns, blisters, and melts open from the middle onto the bare lamp
+vec4 film(vec2 q) {
+  const vec2 FRAME = vec2(440.0, 660.0);
+  float on = step(0.0, q.x) * step(q.x, FRAME.x) * step(0.0, q.y) * step(q.y, FRAME.y);
+  float reach = 0.62 * length((q - FRAME * 0.5) / FRAME * vec2(1.0, 1.25))
+              + 0.26 * noise(q / 75.0 + 11.0) + 0.09 * noise(q / 24.0 + time * 0.5) + 0.03 * noise(q / 8.0);
+  float d = reach - melt;
+  float near = smoothstep(0.22, 0.0, d) * step(0.001, melt);
+  vec2 warp = vec2(noise(q / 40.0 + time * 0.7), noise(q / 40.0 + 60.0 - time * 0.7)) - 0.5;
+  vec3 c = texture2D(poster, (q + warp * 70.0 * near) / FRAME).rgb * 0.8;
+  float blister = smoothstep(0.5, 0.8, 0.6 * noise(q / 19.0 + time * 0.9) + 0.4 * noise(q.yx / 8.0 - time * 0.6));
+  c = mix(c, c * vec3(1.3, 0.62, 0.22) + vec3(0.10, 0.03, 0.0), near);
+  c += vec3(0.6, 0.28, 0.05) * blister * near * smoothstep(0.02, 0.08, d);
+  c = mix(c, vec3(0.05, 0.015, 0.0), smoothstep(0.055, 0.012, d) * step(0.001, melt));
+  // The lamp is a round glow, so no poster-shaped slab is left once the film is gone
+  float glow = lamp * smoothstep(0.52, 0.52 * lamp - 0.35, length((q - FRAME * 0.5) / FRAME));
+  vec3 bulb = mix(vec3(1.0, 0.62, 0.22), vec3(1.0, 0.95, 0.82), smoothstep(0.0, -0.14, d)) * glow;
+  float open = smoothstep(0.004, -0.004, d) * step(0.001, melt);
+  return vec4(mix(c, bulb, open), mix(1.0, glow, open)) * on * shown;
 }
 
 void main() {
@@ -74,6 +87,7 @@ void main() {
   float c = clamp(heat * (0.35 + 1.5 * tongues) - 0.10 * tongues, 0.0, 1.0) * power;
   c = pow(c, 0.8);
   vec3 fire = vec3(1.7 * c, 1.35 * c * c, 0.9 * c * c * c * c);
+  fire = mix(fire, fire.bgr, cold); // the last joker burns blue
 
   float d = order(p) - front;
   vec4 paper = texture2D(card, p / SIZE);
@@ -83,8 +97,8 @@ void main() {
   float fine = noise(p / 5.0);
   col = mix(col, col * vec3(0.72, 0.45, 0.22), smoothstep(0.17, 0.07, d + fine * 0.03)); // scorched
   col = mix(col, vec3(0.035, 0.025, 0.02) * (0.6 + fine), smoothstep(0.085, 0.035, d + fine * 0.025)); // charred
-  col += vec3(1.0, 0.32, 0.05) * smoothstep(0.014, 0.0, d) * (0.6 + 0.9 * noise(p / 12.0 + time * 3.0)); // glowing rim
-  col *= 1.0 + vec3(0.35, 0.12, 0.0) * smoothstep(0.35, 0.05, d) * power * (0.6 + 0.4 * noise(vec2(time * 9.0, 3.0))); // firelight
+  col += mix(vec3(1.0, 0.32, 0.05), vec3(0.05, 0.4, 1.0), cold) * smoothstep(0.014, 0.0, d) * (0.6 + 0.9 * noise(p / 12.0 + time * 3.0)); // glowing rim
+  col *= 1.0 + mix(vec3(0.35, 0.12, 0.0), vec3(0.0, 0.12, 0.35), cold) * smoothstep(0.35, 0.05, d) * power * (0.6 + 0.4 * noise(vec2(time * 9.0, 3.0))); // firelight
   col *= 1.0 - 0.75 * smoothstep(0.05, 0.6, c); // flames hide the paper, or they wash out on white
 
   // Smoke above the flames, then sparks carried by the same sway
@@ -103,61 +117,39 @@ void main() {
     float dist = length((fract(g) - at) * vec2(1.0, 0.65)) * cell;
     sparks += step(0.80, r) * smoothstep(2.6, 0.4, dist) * (0.5 + 0.5 * sin(time * 24.0 + r * 90.0)) * vec3(1.6, 0.75, 0.2);
   }
+  sparks = mix(sparks, sparks.bgr, cold);
   sparks *= power * smoothstep(-20.0, 40.0, p.y - fireY) * smoothstep(420.0, 120.0, p.y - fireY) * smoothstep(210.0, 120.0, abs(p.x - 166.0));
 
   vec2 edge = min(gl_FragCoord.xy, vec2(${STAGE_W}.0, ${STAGE_H}.0) - gl_FragCoord.xy);
   float fade = smoothstep(0.0, 90.0, min(edge.x, edge.y));
   vec3 light = (fire + sparks) * fade;
   smoke *= fade * (1.0 - alpha);
-  vec3 rgb = min(col * alpha + vec3(0.42, 0.38, 0.36) * smoke + light, 1.0);
-  gl_FragColor = vec4(rgb, clamp(max(alpha + smoke, max(light.r, light.g)), 0.0, 1.0));
+  vec4 back = film(gl_FragCoord.xy - vec2(140.0, 170.0)) * (1.0 - alpha);
+  back.rgb *= 1.0 - 0.75 * smoothstep(0.05, 0.6, c);
+  vec3 rgb = min(col * alpha + back.rgb + vec3(0.42, 0.38, 0.36) * smoke + light, 1.0);
+  gl_FragColor = vec4(rgb, clamp(max(alpha + back.a + smoke, max(light.r, max(light.g, light.b))), 0.0, 1.0));
 }`;
 
-function startFire(gl: WebGLRenderingContext, card: HTMLImageElement) {
-  const program = gl.createProgram()!;
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
-  gl.useProgram(program);
-
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const a = gl.getAttribLocation(program, 'a');
-  gl.enableVertexAttribArray(a);
-  gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-
-  const texture = (unit: number, name: string, wrap: number) => {
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
-    gl.uniform1i(gl.getUniformLocation(program, name), unit);
+// The vetoed film's poster cropped to its frame; null (joker burns alone) if it cannot be read in time
+const loadPoster = (url: string) => new Promise<HTMLCanvasElement | null>((resolve) => {
+  setTimeout(() => resolve(null), 1500);
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.referrerPolicy = 'no-referrer';
+  img.onerror = () => resolve(null);
+  img.onload = () => {
+    const frame = document.createElement('canvas');
+    frame.width = 440;
+    frame.height = 660;
+    const scale = Math.max(440 / img.width, 660 / img.height);
+    frame.getContext('2d')!.drawImage(img, (440 - img.width * scale) / 2, (660 - img.height * scale) / 2, img.width * scale, img.height * scale);
+    resolve(frame);
   };
-  texture(0, 'grain', gl.REPEAT);
-  const grain = Uint8Array.from({ length: 256 * 256 }, () => Math.random() * 256);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 256, 256, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, grain);
-  texture(1, 'card', gl.CLAMP_TO_EDGE);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, card);
+  img.src = url;
+});
 
-  const [time, front, power] = ['time', 'front', 'power'].map((name) => gl.getUniformLocation(program, name));
-  return (ms: number) => {
-    const burn = Math.max(0, (ms - IGNITE) / (BURNT - IGNITE));
-    gl.uniform1f(time, ms / 1000);
-    gl.uniform1f(front, 0.05 + 0.95 * burn);
-    gl.uniform1f(power, Math.min(1, burn * 8) * Math.min(1, Math.max(0, (END - ms) / 700)));
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  };
-}
-
-// Full-screen moment: the joker flies in, burns away, then onDone fires once
-export const VetoBurn: React.FC<{ judge: string; left: number; onDone: () => void }> = ({ judge, left, onDone }) => {
+// Full-screen moment: the joker flies in and burns, the vetoed film melts behind it, then onDone fires once
+export const VetoBurn: React.FC<{ judge: string; left: number; posterUrl: string; onDone: () => void }> = ({ judge, left, posterUrl, onDone }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
@@ -172,16 +164,29 @@ export const VetoBurn: React.FC<{ judge: string; left: number; onDone: () => voi
 
     const gl = canvasRef.current!.getContext('webgl');
     let raf = 0;
+    let gone = false;
+    const posterReady = loadPoster(posterUrl);
     const img = new Image();
     img.onerror = () => setStill(true); // the veto is already spent: never block the re-spin
-    img.onload = () => {
-      const paint = gl && startFire(gl, img);
+    img.onload = async () => {
+      const poster = await posterReady;
+      if (gone) return;
+      const paint = gl && startShader(gl, FRAGMENT, { card: img, ...(poster && { poster }) });
       if (!paint) return setStill(true);
       const start = performance.now();
       let lit = false;
       const draw = (now: number) => {
         const t = Math.max(0, now - start);
-        paint(t);
+        const ramp = (from: number, to: number) => Math.min(1, Math.max(0, (t - from) / (to - from)));
+        paint({
+          time: t / 1000,
+          front: 0.05 + 0.95 * ramp(IGNITE, BURNT),
+          power: ramp(IGNITE, IGNITE + 270) * (1 - ramp(BURNT, BURNT + 700)),
+          cold: left === 0 ? 1 : 0,
+          shown: poster ? ramp(600, 900) : 0,
+          melt: 1.05 * ramp(MELT, MELTED) ** 1.5,
+          lamp: 1 - ramp(MELTED - 300, END - 100),
+        });
         if (t >= IGNITE && !lit) {
           lit = true;
           sounds.playCardBurn();
@@ -194,6 +199,7 @@ export const VetoBurn: React.FC<{ judge: string; left: number; onDone: () => voi
     img.src = JOKER;
 
     return () => {
+      gone = true;
       img.onload = img.onerror = null;
       cancelAnimationFrame(raf);
       gl?.getExtension('WEBGL_lose_context')?.loseContext();

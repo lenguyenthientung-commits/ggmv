@@ -972,7 +972,7 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
         </Modal>
       )}
 
-      {burningBy && <VetoBurn judge={burningBy} left={vetoCounts[burningBy] ?? 0} onDone={handleBurnt} />}
+      {burningBy && <VetoBurn judge={burningBy} left={vetoCounts[burningBy] ?? 0} posterUrl={winnerMovie?.posterUrl ?? ''} onDone={handleBurnt} />}
 
       {/* Rating & Review Modal inside Wheel */}
       {isRatingOpen && winnerMovie && onSubmitReviews && (

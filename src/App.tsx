@@ -8,6 +8,7 @@ import { Throwback } from './components/Throwback';
 import { HeroBanner } from './components/HeroBanner';
 import { MovieList } from './components/MovieList';
 import { RandomWheel } from './components/RandomWheel';
+import { Premiere } from './components/Premiere';
 import { WeekendSessionSection } from './components/WeekendSessionSection';
 import { WatchedArchive } from './components/WatchedArchive';
 import { AddMovieModal } from './components/AddMovieModal';
@@ -35,6 +36,7 @@ export default function App() {
   const [sessions, setSessions] = useState<WeekendSession[]>(INITIAL_SESSIONS);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [cinemaModalMovie, setCinemaModalMovie] = useState<Movie | null>(null);
+  const [premiereMovie, setPremiereMovie] = useState<Movie | null>(null);
   const [isRulesOpen, setIsRulesOpen] = useState(false);
   const [themeId, setThemeId] = useState<ThemeId>(() => loadTheme());
   const [mode, setMode] = useState<Mode>(() => loadMode());
@@ -450,6 +452,7 @@ export default function App() {
   // Lock in a film from the wheel: assign it to the session, mark it watched, and go to Bảng vàng
   // without auto-opening the rating modal (rating only opens when clicking the rating button).
   const handleLockIn = (movie: Movie) => {
+    setPremiereMovie(movie);
     assignToSession(movie);
     if (!movie.watched) handleMarkWatched(movie);
     setActiveTab('archive');
@@ -710,7 +713,9 @@ export default function App() {
         <Wrapped data={wrapped} viewer={localStorage.getItem('cinebro_user') ? currentUser : undefined} onClose={closeWrapped} />
       )}
 
-      {!wrapped && toastQueue.length > 0 && findBadge(toastQueue[0], movies, eggEvents) && (
+      {premiereMovie && <Premiere movie={premiereMovie} onDone={() => setPremiereMovie(null)} />}
+
+      {!wrapped && !premiereMovie && toastQueue.length > 0 && findBadge(toastQueue[0], movies, eggEvents) && (
         <BadgeToast key={toastQueue[0]} badge={findBadge(toastQueue[0], movies, eggEvents)!} copy={badgeCopy(toastQueue[0])} onDone={dismissToast} />
       )}
       <FxLayer />

@@ -509,6 +509,31 @@ html[data-symmetry="on"] .movie-grid > article { width: clamp(150px, 19vw, 220px
 @keyframes veto-deal { from { opacity: 0; transform: perspective(1200px) translateY(220px) rotateY(180deg) rotateZ(-30deg) scale(0.4); } }
 .veto-stage { animation: veto-deal 600ms cubic-bezier(0.2, 0.7, 0.3, 1) both; }
 
+/* ---------- Premiere: the locked-in film opens on the silver screen ---------- */
+@property --sweep { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes house-dark { from { background-color: rgb(5 4 3 / 0); } }
+@keyframes leader-sweep { to { --sweep: 360deg; } }
+@keyframes leader-jump { 0%, 100% { transform: none; } 20% { transform: translate(2px, -3px); } 60% { transform: translate(-1px, 2px); } }
+@keyframes film-in { from { filter: brightness(3.5) blur(14px); opacity: 0; } }
+@keyframes slow-push { to { transform: scale(1.12); } }
+.premiere { background: rgb(5 4 3); animation: house-dark 800ms ease-out both; }
+.premiere-screen { position: absolute; left: 50%; top: 45%; width: min(88vw, 1100px, 118vh); aspect-ratio: 16 / 9; transform: translate(-50%, -50%); container-type: inline-size; overflow: hidden; border-radius: 4px; background: #14120f; transition: box-shadow 500ms; }
+.premiere-screen.is-lit { box-shadow: 0 0 140px rgb(255 235 200 / 0.22), 0 60px 160px rgb(255 235 200 / 0.12); }
+.leader { position: absolute; inset: 0; background: linear-gradient(#16140f, #16140f) 50% 50% / 100% 2px no-repeat, linear-gradient(#16140f, #16140f) 50% 50% / 2px 100% no-repeat, radial-gradient(#ded6c4, #a89f8c); animation: leader-jump 160ms steps(2) 5; }
+.leader-sweep { position: absolute; inset: 0; background: conic-gradient(rgb(20 18 14 / 0.42) var(--sweep), transparent 0); animation: leader-sweep 850ms linear both; }
+.leader-ring { position: absolute; left: 50%; top: 50%; height: 84%; aspect-ratio: 1; transform: translate(-50%, -50%); border: 3px solid #16140f; border-radius: 50%; }
+.leader-ring.is-inner { height: 74%; }
+.leader-num { position: absolute; inset: 0; display: grid; place-items: center; font-family: 'Archivo', sans-serif; font-weight: 900; font-size: 30cqw; line-height: 1; color: #16140f; }
+.premiere-film { position: absolute; inset: 0; display: flex; align-items: center; gap: 5cqw; padding: 0 7cqw; animation: film-in 1100ms ease-out both; }
+.premiere-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(22px) brightness(0.42) saturate(1.2); animation: slow-push 5s linear both; }
+.premiere-poster { position: relative; height: 80%; aspect-ratio: 2 / 3; object-fit: cover; box-shadow: 0 2cqw 5cqw rgb(0 0 0 / 0.6); }
+.premiere-title { position: relative; min-width: 0; flex: 1; }
+.premiere-title .jp { font-size: max(10px, 1.8cqw); }
+.premiere-title .display { margin: 1.5cqw 0; font-size: 6.6cqw; line-height: 1.02; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.premiere-title .num { font-size: max(10px, 1.6cqw); opacity: 0.7; }
+.premiere-beam { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; }
+.premiere-seats { position: absolute; inset: auto 0 0; height: 15vh; pointer-events: none; background: radial-gradient(ellipse 40px 46px at 50% 46px, #000 97%, transparent) 50% 0 / 104px 100% repeat-x, linear-gradient(transparent 46px, #000 47px); }
+
 /* ---------- Rulebook: pages turn around the spine ---------- */
 .book { perspective: 2200px; }
 .book-page.is-left { background-image: linear-gradient(to left, rgb(0 0 0 / 0.09), transparent 7%); }
@@ -533,5 +558,6 @@ html[data-symmetry="on"] .movie-grid > article { width: clamp(150px, 19vw, 220px
   .fx-projector-layer { animation: none; opacity: 0.35; }
   .btn, .poster-lift { transition: background-color 200ms, color 200ms; }
   .veto-card { transition: none; }
+  .premiere, .premiere-film, .premiere-backdrop { animation: none; }
   .btn-primary:hover, .btn-primary:active, .group:hover .poster-lift { transform: none; }
 }
