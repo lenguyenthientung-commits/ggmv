@@ -269,6 +269,42 @@ class VintageSoundEngine {
     }
   }
 
+  // 7. A veto joker catches fire: a rising whoosh of filtered noise with random crackles
+  playCardBurn() {
+    if (this.isMuted) return;
+    try {
+      const ctx = this.getContext();
+      if (!ctx || !this.masterGain) return;
+      const now = ctx.currentTime;
+      const seconds = 2.3;
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let crackle = 0;
+      for (let i = 0; i < data.length; i++) {
+        if (Math.random() < 14 / ctx.sampleRate) crackle = 1;
+        crackle *= 0.994;
+        data[i] = (Math.random() * 2 - 1) * (0.22 + crackle);
+      }
+      const noise = ctx.createBufferSource();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      noise.buffer = buffer;
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(300, now);
+      filter.frequency.exponentialRampToValueAtTime(2600, now + 0.35);
+      filter.frequency.exponentialRampToValueAtTime(700, now + seconds);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.4, now + 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      noise.start(now);
+    } catch {
+      // Fallback
+    }
+  }
+
   // Legacy compatibility
   playTick() {
     this.playMechanicalTick();

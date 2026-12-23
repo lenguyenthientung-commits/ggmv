@@ -3,11 +3,12 @@ import confetti from 'canvas-confetti';
 import { Movie, ReviewSubmission } from '../types/cinema';
 import { sounds } from '../utils/soundEffects';
 import { rareWeights } from '../utils/rareWeight';
-import { RotateCcw, Play, Check, Shuffle, Shield, X, ExternalLink, Star } from 'lucide-react';
+import { RotateCcw, Play, Check, Shuffle, X, ExternalLink, Star } from 'lucide-react';
 import { Modal, SectionHeader } from './ui';
 import { soundtrack } from '../utils/soundtrack';
 import { playFx, unlockSecret } from '../badges';
 import { RatingModal } from './RatingModal';
+import { VetoBurn, VetoHand } from './VetoCards';
 
 // Secret "Kẻ do dự": spins since the last confirmed pick, kept across tab switches
 let unconfirmedSpins = 0;
@@ -104,6 +105,7 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
   // Rule 2.3 & 2.4: VETO cards state (3 cards / month per judge), shared on the server
   const [vetoCounts, setVetoCounts] = useState<{ [judge: string]: number }>({});
   const [isVetoing, setIsVetoing] = useState(false);
+  const [burningBy, setBurningBy] = useState<string | null>(null);
   const [vetoNotice, setVetoNotice] = useState<string | null>(null);
 
   // Easter eggs (presentation only, the drawn movie never changes):
@@ -589,7 +591,7 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
       .catch(() => {});
   };
 
-  // Rule 2.4: a judge burns a veto card -> cancel this result and spin again
+  // Rule 2.4: a judge burns a veto card -> the joker burns -> cancel this result and spin again
   const handleVeto = async (judge: string) => {
     if (isVetoing) return;
     setIsVetoing(true);
@@ -603,17 +605,22 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
       if (data?.cards) setVetoCounts(data.cards);
       if (!res.ok) {
         alert(data.error || 'Không dùng được Lá Bài Veto, hãy thử lại.');
+        setIsVetoing(false);
         return;
       }
-      setShowWinnerModal(false);
-      vetoedMovieRef.current = winnerMovie?.id ?? null;
-      handleSpin();
-      setVetoNotice(`${judge} đã dùng Lá Bài Veto. Kết quả trước bị hủy, quay lại!`);
+      setBurningBy(judge);
     } catch {
       alert('Không kết nối được server, chưa dùng Lá Bài Veto.');
-    } finally {
       setIsVetoing(false);
     }
+  };
+
+  const handleBurnt = () => {
+    setBurningBy(null);
+    setIsVetoing(false);
+    vetoedMovieRef.current = winnerMovie?.id ?? null;
+    handleSpin();
+    setVetoNotice(`${burningBy} đã đốt một lá joker. Kết quả trước bị hủy, quay lại!`);
   };
 
   useEffect(() => {
@@ -900,20 +907,13 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
             </div>
 
             {Object.keys(vetoCounts).length > 0 && (
-              <div className="relative flex flex-wrap items-center gap-2 px-6 sm:px-9 py-4 border-t-[1.5px] border-night-line">
-                <span className="label !text-night-ink/60 mr-1">Lá bài veto</span>
+              <div className="relative px-6 sm:px-9 py-4 border-t-[1.5px] border-night-line">
+                <span className="label !text-night-ink/60">Lá bài veto</span>
+                <div className="mt-3 grid grid-cols-3 gap-2">
                 {Object.entries(vetoCounts).map(([judge, count]) => (
-                  <button
-                    key={judge}
-                    onClick={() => handleVeto(judge)}
-                    disabled={isVetoing || isSpinning || count <= 0}
-                    className="btn btn-sm"
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    {judge}
-                    <span className="num text-night-ink/60">{count}</span>
-                  </button>
+                  <VetoHand key={judge} judge={judge} count={count} disabled={isVetoing || isSpinning} onVeto={() => handleVeto(judge)} />
                 ))}
+                </div>
               </div>
             )}
 
@@ -971,6 +971,8 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
           </div>
         </Modal>
       )}
+
+      {burningBy && <VetoBurn judge={burningBy} left={vetoCounts[burningBy] ?? 0} onDone={handleBurnt} />}
 
       {/* Rating & Review Modal inside Wheel */}
       {isRatingOpen && winnerMovie && onSubmitReviews && (

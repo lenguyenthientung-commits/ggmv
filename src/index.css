@@ -498,6 +498,14 @@ html[data-symmetry="on"] main section > header p { margin-inline: auto; }
 html[data-symmetry="on"] .movie-grid { display: flex; flex-wrap: wrap; justify-content: center; }
 html[data-symmetry="on"] .movie-grid > article { width: clamp(150px, 19vw, 220px); padding: 12px; background: var(--color-card); border: 1.5px solid var(--color-ink); }
 
+/* ---------- Veto: each judge's hand of jokers ---------- */
+.veto-hand { padding: 12px 4px 8px; border-radius: 8px; text-align: center; cursor: pointer; transition: background-color 200ms; }
+.veto-hand:hover { background: var(--color-night-2); }
+.veto-hand:disabled { cursor: not-allowed; pointer-events: none; }
+.veto-card { width: 40px; aspect-ratio: 5 / 7; margin: 0 -5px; border-radius: 4px; transition: transform 200ms var(--ease-snap), filter 200ms; }
+.veto-card.is-burnt { border: 1px dashed var(--color-night-line); background: radial-gradient(circle at 50% 100%, rgb(255 90 20 / 0.16), transparent 70%); }
+.veto-hand:hover .is-next, .veto-hand:focus-visible .is-next { transform: translateY(-9px); filter: drop-shadow(0 0 9px rgb(255 110 30 / 0.9)); }
+
 /* ---------- Rulebook: pages turn around the spine ---------- */
 .book { perspective: 2200px; }
 .book-page.is-left { background-image: linear-gradient(to left, rgb(0 0 0 / 0.09), transparent 7%); }
@@ -521,5 +529,6 @@ html[data-symmetry="on"] .movie-grid > article { width: clamp(150px, 19vw, 220px
   .badge-burst, .fx-rain { display: none; }
   .fx-projector-layer { animation: none; opacity: 0.35; }
   .btn, .poster-lift { transition: background-color 200ms, color 200ms; }
+  .veto-card { transition: none; }
   .btn-primary:hover, .btn-primary:active, .group:hover .poster-lift { transform: none; }
 }
