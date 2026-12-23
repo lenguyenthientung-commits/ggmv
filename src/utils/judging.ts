@@ -17,23 +17,25 @@ export function parseScoreInput(raw: string): number | null {
 // Collect one score per unique rater: legacy judge fields merged with all member reviews
 // (reviews take precedence for the same person so judges are never double-counted).
 // A judge counts only while their sheet score is set: clearing it keeps the review's comment but drops the score.
-export function allRaterScores(movie: Movie): number[] {
-  const byPerson = new Map<string, number>();
+export function raterScores(movie: Movie): { name: string; score: number }[] {
+  const byPerson = new Map<string, { name: string; score: number }>();
   for (const [name, key] of JUDGES) {
     const score = movie[key];
     if (typeof score === 'number' && Number.isFinite(score)) {
-      byPerson.set(norm(name), score);
+      byPerson.set(norm(name), { name, score });
     }
   }
   for (const rev of movie.reviews ?? []) {
     const who = norm(rev.author ?? '');
     if (JUDGES.some(([name]) => norm(name) === who) && !byPerson.has(who)) continue;
     if (typeof rev.rating === 'number' && Number.isFinite(rev.rating) && who) {
-      byPerson.set(norm(rev.author), rev.rating);
+      byPerson.set(who, { name: byPerson.get(who)?.name ?? rev.author.trim(), score: rev.rating });
     }
   }
   return Array.from(byPerson.values());
 }
+
+export const allRaterScores = (movie: Movie): number[] => raterScores(movie).map((r) => r.score);
 
 // Average across all people who have rated this movie (not limited to the 3 judges).
 export function computeAverage(movie: Movie): number | null {

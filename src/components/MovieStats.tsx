@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { Play } from 'lucide-react';
 import { Movie } from '../types/cinema';
 import {
   BarChart,
@@ -13,6 +14,8 @@ import {
   Cell,
 } from 'recharts';
 import { SectionHeader, Stat } from './ui';
+import { Wrapped } from './Wrapped';
+import { buildWrapped } from '../utils/wrapped';
 
 interface MovieStatsProps {
   movies: Movie[];
@@ -34,6 +37,9 @@ const ChartTooltip: React.FC<{ title: string; children: React.ReactNode }> = ({ 
 export const MovieStats: React.FC<MovieStatsProps> = ({ movies }) => {
   const [selectedYear, setSelectedYear] = useState<number>(2026);
   const [genreDataSource, setGenreDataSource] = useState<'watched' | 'all'>('watched');
+
+  const [showWrapped, setShowWrapped] = useState(false);
+  const wrapped = useMemo(() => buildWrapped(movies, selectedYear), [movies, selectedYear]);
 
   const watchedMovies = useMemo(() => movies.filter((m) => m.watched), [movies]);
 
@@ -118,7 +124,13 @@ export const MovieStats: React.FC<MovieStatsProps> = ({ movies }) => {
         kicker="Thói quen xem phim"
         title="Thống kê"
         description="Thể loại cả hội mê nhất, tần suất chiếu theo tháng và người đề xuất mát tay nhất."
-      />
+      >
+        <button className="btn btn-primary" disabled={!wrapped} onClick={() => setShowWrapped(true)}>
+          <Play className="w-4 h-4" />
+          Wrapped {selectedYear}
+        </button>
+      </SectionHeader>
+      {showWrapped && wrapped && <Wrapped data={wrapped} onClose={() => setShowWrapped(false)} />}
 
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-6 mb-12">
         <Stat value={totalWatchedCount} label="Phim đã xem" />

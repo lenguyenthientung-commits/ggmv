@@ -1,0 +1,55 @@
+// Run with: npx tsx --test src/utils/wrapped.test.ts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Movie } from '../types/cinema';
+import { buildWrapped } from './wrapped';
+
+const film = (title: string, date: string, by: string, scores: Record<string, number>, over: Partial<Movie> = {}) =>
+  ({
+    id: title, title, watched: true, watchedDate: date, suggestedBy: by, durationMinutes: 120, genres: ['Kịch tính'],
+    reviews: Object.entries(scores).map(([author, rating]) => ({ id: author, author, rating, comment: '', createdAt: '' })),
+    ...over,
+  }) as Movie;
+
+const movies = [
+  film('A', '2026-10-04', 'Nem', { Nem: 9, Hoèn: 8 }),
+  film('B', '2026-10-11', 'Nem', { Nem: 8, Hoèn: 7 }),
+  film('C', '2026-11-01', 'Hoèn', { Nem: 9, Hoèn: 1 }),
+  film('D', '2026-12-01', 'Hoèn', { Nem: 10 }),
+  film('Old', '2025-12-31', 'Nem', { Nem: 10, Hoèn: 10 }),
+  film('Queued', '2026-12-02', 'Nem', { Nem: 10, Hoèn: 10 }, { watched: false }),
+];
+
+test('counts only films screened that year', () => {
+  const w = buildWrapped(movies, 2026)!;
+  assert.deepEqual(w.watched.map((m) => m.title), ['A', 'B', 'C', 'D']);
+  assert.equal(w.hours, 8);
+  assert.deepEqual(w.busiest, { month: 10, count: 2 });
+  assert.equal(buildWrapped(movies, 2024), null);
+});
+
+test('a film with one rater is never best or worst', () => {
+  const w = buildWrapped(movies, 2026)!;
+  assert.deepEqual(w.top.map((f) => f.movie.title), ['A', 'B', 'C']);
+  assert.equal(w.worst!.movie.title, 'C');
+});
+
+test('finds the most divisive film, the harsh rater and the best proposer', () => {
+  const w = buildWrapped(movies, 2026)!;
+  assert.equal(w.divided!.movie.title, 'C');
+  assert.equal(w.divided!.spread, 8);
+  assert.deepEqual(w.raters.map((r) => r.name), ['Hoèn', 'Nem']);
+  assert.deepEqual(w.proposers.map((p) => [p.name, p.avg]), [['Nem', 8], ['Hoèn', 7.5]]);
+});
+
+test('a guest who scored one film does not skew who is harsh', () => {
+  const guest = film('E', '2026-12-05', 'Nem', { Nem: 8, Hoèn: 7, Lộc: 0 });
+  const w = buildWrapped([...movies, guest], 2026)!;
+  assert.deepEqual(w.raters.map((r) => [r.name, r.gap]), [['Hoèn', -2.75], ['Nem', 2.75]]);
+});
+
+test('unscored films still count, but give no rankings', () => {
+  const w = buildWrapped([film('X', '2026-01-01', 'Nem', {})], 2026)!;
+  assert.equal(w.watched.length, 1);
+  assert.deepEqual([w.top, w.worst, w.divided, w.raters, w.proposers], [[], undefined, undefined, [], []]);
+});
