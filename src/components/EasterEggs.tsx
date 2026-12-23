@@ -365,7 +365,6 @@ export const ShibaUsher: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [misses, setMisses] = useState(0);
   const [look, setLook] = useState({ x: 0, y: 0 });
-  const [inFooter] = useState(() => Math.random() < SHIBA_RATE);
   const lastDodge = useRef(0);
   const caught = misses >= USHER_MISSES;
 
@@ -434,11 +433,9 @@ export const ShibaUsher: React.FC = () => {
 
   return (
     <>
-      {inFooter && (
-        <button onClick={summon} className="shrink-0 hover:-translate-y-0.5 transition-transform" aria-label="Gọi Shiba" title="Shiba">
-          <Shiba size={36} />
-        </button>
-      )}
+      <button onClick={summon} className="shrink-0 hover:-translate-y-0.5 transition-transform" aria-label="Gọi Shiba" title="Shiba">
+        <Shiba size={36} />
+      </button>
       {open && (
         <div className="egg-usher" style={{ left, top }}>
           <div
