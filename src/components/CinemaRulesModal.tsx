@@ -114,7 +114,7 @@ export const CINEMA_RULES: CinemaRuleItem[] = [
     chapter: 2,
     chapterTitle: 'Chương II: Vòng Quay & Lá Bài Quyền Lực',
     title: 'Lá Bài Veto - Kích Hoạt Phủ Quyết',
-    summary: 'Khi quay ra một bộ phim cực kỳ ghét, giám khảo có quyền bấm VETO để hủy kết quả vừa quay và bắt buộc quay lại phim khác. Đây là cách duy nhất để bỏ kết quả, và lá của ai chỉ người đó được đốt.',
+    summary: 'Khi quay ra một bộ phim cực kỳ ghét, giám khảo có quyền bấm VETO để hủy kết quả vừa quay và bắt buộc quay lại phim khác.',
     mechanism: 'Hủy kết quả & tự động quay lại phim khác ngay lập tức',
     badge: 'Kích Hoạt VETO',
     target: 'Giám khảo sử dụng quyền Veto',
