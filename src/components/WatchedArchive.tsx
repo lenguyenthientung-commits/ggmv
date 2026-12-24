@@ -26,7 +26,7 @@ interface WatchedArchiveProps {
   movies: Movie[];
   currentUser: string;
   onOpenRules?: () => void;
-  onSubmitReviews: (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => void;
+  onSubmitReviews: (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => Promise<boolean>;
   onDeleteReview?: (movieId: string, reviewId: string) => void;
   onUpdateJudgesScore?: (
     movieId: string,
@@ -113,8 +113,8 @@ export const WatchedArchive: React.FC<WatchedArchiveProps> = ({
     ? (allScores.reduce((a, b) => a + b, 0) / allScores.length).toFixed(2)
     : '—';
 
-  const handleSubmitModalReviews = (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => {
-    onSubmitReviews(movieId, submissions, markWatched);
+  const handleSubmitModalReviews = async (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => {
+    if (!(await onSubmitReviews(movieId, submissions, markWatched))) return false;
 
     // R7 End-credit survivor: the third distinct screening scored in this browser
     const award = recordScoredScreening(movieId);
@@ -127,6 +127,7 @@ export const WatchedArchive: React.FC<WatchedArchiveProps> = ({
         .then(() => onEggsChanged?.())
         .catch(() => {});
     }
+    return true;
   };
 
   return (

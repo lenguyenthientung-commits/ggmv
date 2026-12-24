@@ -474,7 +474,7 @@ async function startServer() {
             id: existingIdx >= 0 ? movie.reviews![existingIdx].id : `rev-${now}-${idx}`,
             author: trimmedAuthor,
             rating: numericRating,
-            badge: item.badge || 'Siêu phẩm',
+            badge: item.badge ?? 'Siêu phẩm', // '' = the rater picked none
             comment: item.comment && item.comment.trim() ? item.comment.trim() : 'Đã xem và chấm điểm',
             createdAt: new Date().toISOString(),
           };

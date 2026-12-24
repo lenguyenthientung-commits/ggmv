@@ -19,7 +19,7 @@ interface MovieListProps {
   onOpenAddModal: () => void;
   onResetData: () => void;
   onUpdateWatchUrl?: (movieId: string, watchUrl: string) => void;
-  onSubmitReviews?: (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => void;
+  onSubmitReviews?: (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => Promise<boolean>;
   onDeleteReview?: (movieId: string, reviewId: string) => void;
 }
 

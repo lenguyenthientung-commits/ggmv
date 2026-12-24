@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Movie, MovieReview, ReviewSubmission, WeekendSession } from './types/cinema';
-import { recalcAverage } from './utils/judging';
+import { Movie, ReviewSubmission, WeekendSession } from './types/cinema';
 import { buildWrapped, wrappedSeason } from './utils/wrapped';
 import { INITIAL_MOVIES, INITIAL_SESSIONS } from './data/initialData';
 import { Header } from './components/Header';
@@ -319,67 +318,30 @@ export default function App() {
     }
   };
 
-  // Submit one or more reviews in a single batch
+  // Submit one or more reviews in a single batch. Shown only once the server has them; true = saved
   const handleSubmitReviews = async (
     movieId: string,
     submissions: ReviewSubmission[],
     markWatched?: boolean
-  ) => {
-    if (submissions.length === 0) return;
-    const norm = (s: string) => s.trim().toLowerCase();
-    const now = Date.now();
-
-    // Optimistic update
-    setMovies(prev =>
-      prev.map(m => {
-        if (m.id !== movieId) return m;
-        const reviews = [...(m.reviews || [])];
-        const updated: Movie = { ...m, reviews };
-
-        submissions.forEach((sub, idx) => {
-          const finalComment = sub.comment && sub.comment.trim() ? sub.comment.trim() : 'Đã xem và chấm điểm';
-          const existingIdx = reviews.findIndex(r => norm(r.author) === norm(sub.author));
-          const newRev: MovieReview = {
-            id: existingIdx >= 0 ? reviews[existingIdx].id : `rev-${now}-${idx}`,
-            author: sub.author.trim(),
-            rating: sub.rating,
-            badge: sub.badge || 'Siêu phẩm',
-            comment: finalComment,
-            createdAt: new Date().toISOString(),
-          };
-          if (existingIdx >= 0) reviews[existingIdx] = newRev;
-          else reviews.push(newRev);
-
-          if (norm(sub.author) === norm('Lil Teng')) updated.scoreTeng = sub.rating;
-          if (norm(sub.author) === norm('Lộc')) updated.scoreLoc = sub.rating;
-          if (norm(sub.author) === norm('Thành')) updated.scoreThanh = sub.rating;
-        });
-
-        const jScores = [updated.scoreTeng, updated.scoreLoc, updated.scoreThanh].filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
-        if (jScores.length > 0) updated.statusBadge = '🎟️ Vé Vàng VIP';
-        recalcAverage(updated);
-
-        if (markWatched) {
-          updated.watched = true;
-          if (!updated.watchedDate) updated.watchedDate = new Date().toISOString().split('T')[0];
-        }
-        return updated;
-      })
-    );
-
+  ): Promise<boolean> => {
     try {
       const res = await fetch(`/api/movies/${movieId}/watched`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reviews: submissions, markWatched }),
       });
-      if (res.ok) {
-        const updated = await res.json();
-        setMovies(prev => prev.map(m => (m.id === movieId ? updated : m)));
-        fetchEggs();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Không lưu được điểm, hãy thử lại.');
+        return false;
       }
+      const updated = await res.json();
+      setMovies(prev => prev.map(m => (m.id === movieId ? updated : m)));
+      fetchEggs();
+      return true;
     } catch {
-      fetchData();
+      alert('Không kết nối được server, điểm chưa được lưu.');
+      return false;
     }
   };
 

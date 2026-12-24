@@ -22,7 +22,7 @@ interface RandomWheelProps {
   onOpenRules?: () => void;
   onLockIn: (movie: Movie) => void;
   onOpenTrailer: (movie: Movie) => void;
-  onSubmitReviews?: (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => void;
+  onSubmitReviews?: (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => Promise<boolean>;
   onDeleteReview?: (movieId: string, reviewId: string) => void;
   onEggsChanged?: () => void;
 }
