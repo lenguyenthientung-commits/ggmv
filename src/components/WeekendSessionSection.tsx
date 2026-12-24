@@ -1,17 +1,20 @@
 import React, { useState } from 'react';
 import { WeekendSession, Movie } from '../types/cinema';
-import { MapPin, Plus, Tv, Check, X } from 'lucide-react';
+import { MapPin, Plus, Tv, Check, X, Edit3, Trash2 } from 'lucide-react';
 import { BROTHERS_LIST } from './Header';
 import { Modal, ModalHeader, SectionHeader, formatSessionDate } from './ui';
+import { dayKey, daysUntil, nextSunday, splitSessions } from '../utils/schedule';
 
 interface WeekendSessionSectionProps {
   sessions: WeekendSession[];
   movies: Movie[];
   currentUser: string;
   onCheckin: (sessionId: string, name: string, status: 'going' | 'late' | 'maybe' | 'busy', note?: string) => void;
-  onAddSnack: (sessionId: string, person: string, item: string) => void;
+  onAddSnack: (sessionId: string, person: string, item: string) => Promise<boolean>;
   onOpenCinemaRoom: (movie: Movie) => void;
-  onCreateSession: (newSession: Partial<WeekendSession>) => void;
+  onCreateSession: (newSession: Partial<WeekendSession>) => Promise<WeekendSession | null>;
+  onUpdateSession: (sessionId: string, changes: Partial<WeekendSession>) => Promise<WeekendSession | null>;
+  onDeleteSession: (sessionId: string) => void;
 }
 
 const STATUS = {
@@ -21,6 +24,11 @@ const STATUS = {
   busy: { label: 'Vắng', color: 'bg-stop', text: 'text-stop' },
 } as const;
 
+const dayLabel = (s: WeekendSession) => {
+  const { weekday, dayMonth } = formatSessionDate(s.date);
+  return `${weekday} · ${dayMonth}`;
+};
+
 export const WeekendSessionSection: React.FC<WeekendSessionSectionProps> = ({
   sessions,
   movies,
@@ -29,23 +37,24 @@ export const WeekendSessionSection: React.FC<WeekendSessionSectionProps> = ({
   onAddSnack,
   onOpenCinemaRoom,
   onCreateSession,
+  onUpdateSession,
+  onDeleteSession,
 }) => {
-  const currentSession = sessions[0];
+  const today = dayKey(new Date());
+  const { upcoming, past } = splitSessions(sessions, today);
+  const [openId, setOpenId] = useState<string | null>(null); // the party picked by hand, otherwise the next one
+  const currentSession = sessions.find(s => s.id === openId) ?? upcoming[0];
+  const isPast = past.includes(currentSession);
+
   const [showAddSnackModal, setShowAddSnackModal] = useState(false);
   const [snackPerson, setSnackPerson] = useState(currentUser);
   const [snackItem, setSnackItem] = useState('');
 
-  // Countdown: days until the coming Sunday (0 on Sunday itself), no fixed hour.
-  const today = new Date();
-  const daysToSunday = (7 - today.getDay()) % 7;
-  const sunday = new Date(today.getFullYear(), today.getMonth(), today.getDate() + daysToSunday);
-  const sundayIso = `${sunday.getFullYear()}-${String(sunday.getMonth() + 1).padStart(2, '0')}-${String(sunday.getDate()).padStart(2, '0')}`;
-
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [sessionTitle, setSessionTitle] = useState('Kèo Chiếu Phim Chủ Nhật Tuần Này');
-  const [sessionDate, setSessionDate] = useState(sundayIso);
-  const [sessionLocation, setSessionLocation] = useState('Phòng khách nhà Tuấn Anh');
-  const [selectedMovieId, setSelectedMovieId] = useState<string>(movies[0]?.id || '');
+  // The party being created (no id) or edited
+  const [form, setForm] = useState<{ id?: string; title: string; date: string; location: string; selectedMovieId: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const openCreateForm = () =>
+    setForm({ title: 'Kèo chiếu phim', date: nextSunday(new Date()), location: 'Phòng khách nhà Tuấn Anh', selectedMovieId: '' });
 
   const selectedMovie = movies.find(m => m.id === currentSession?.selectedMovieId);
 
@@ -54,49 +63,59 @@ export const WeekendSessionSection: React.FC<WeekendSessionSectionProps> = ({
     a => a.name.toLowerCase() === currentUser.toLowerCase()
   );
 
-  const handleSnackSubmit = (e: React.FormEvent) => {
+  // Both sheets stay open with what was typed until the server has it
+  const handleSnackSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!snackItem.trim() || !currentSession) return;
-    onAddSnack(currentSession.id, snackPerson, snackItem.trim());
+    setSaving(true);
+    const saved = await onAddSnack(currentSession.id, snackPerson, snackItem.trim());
+    setSaving(false);
+    if (!saved) return;
     setSnackItem('');
     setShowAddSnackModal(false);
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onCreateSession({
-      title: sessionTitle,
-      date: sessionDate,
-      location: sessionLocation,
-      selectedMovieId: selectedMovieId || undefined,
-      snackDuty: [],
-      attendees: [
-        { name: currentUser, status: 'going', note: 'Chủ xị buổi chiếu' },
-      ],
-      status: 'upcoming',
-    });
-    setShowCreateModal(false);
+    if (!form) return;
+    const { id, ...fields } = form;
+    fields.title = fields.title.trim();
+    setSaving(true);
+    const saved = id
+      ? await onUpdateSession(id, fields)
+      : await onCreateSession({
+          ...fields,
+          snackDuty: [],
+          attendees: [
+            { name: currentUser, status: 'going', note: 'Chủ xị buổi chiếu' },
+          ],
+          status: 'upcoming',
+        });
+    setSaving(false);
+    if (!saved) return;
+    setOpenId(saved.id);
+    setForm(null);
   };
 
-  const createModal = showCreateModal && (
-    <Modal onClose={() => setShowCreateModal(false)} label="Tạo kèo chiếu mới">
-      <ModalHeader jp="スケジュール" kicker="Kèo mới" title="Lên lịch chiếu" onClose={() => setShowCreateModal(false)} />
-      <form onSubmit={handleCreateSubmit} className="px-5 sm:px-7 pb-6 space-y-4">
+  const formModal = form && (
+    <Modal onClose={() => setForm(null)} label={form.id ? 'Sửa kèo chiếu' : 'Tạo kèo chiếu mới'}>
+      <ModalHeader jp="スケジュール" kicker={form.id ? 'Sửa kèo' : 'Kèo mới'} title="Lên lịch chiếu" onClose={() => setForm(null)} />
+      <form onSubmit={handleFormSubmit} className="px-5 sm:px-7 pb-6 space-y-4">
         <div>
           <label className="field-label" htmlFor="s-title">Tên kèo</label>
-          <input id="s-title" type="text" required value={sessionTitle} onChange={(e) => setSessionTitle(e.target.value)} className="input" />
+          <input id="s-title" type="text" required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="input" />
         </div>
         <div>
           <label className="field-label" htmlFor="s-date">Ngày chiếu</label>
-          <input id="s-date" type="date" required value={sessionDate} onChange={(e) => setSessionDate(e.target.value)} className="input" />
+          <input id="s-date" type="date" required min={form.id ? undefined : today} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className="input" />
         </div>
         <div>
           <label className="field-label" htmlFor="s-loc">Địa điểm</label>
-          <input id="s-loc" type="text" required placeholder="Phòng khách nhà ai, hoặc Discord" value={sessionLocation} onChange={(e) => setSessionLocation(e.target.value)} className="input" />
+          <input id="s-loc" type="text" required placeholder="Phòng khách nhà ai, hoặc Discord" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} className="input" />
         </div>
         <div>
           <label className="field-label" htmlFor="s-movie">Phim chiếu</label>
-          <select id="s-movie" value={selectedMovieId} onChange={(e) => setSelectedMovieId(e.target.value)} className="input">
+          <select id="s-movie" value={form.selectedMovieId} onChange={(e) => setForm({ ...form, selectedMovieId: e.target.value })} className="input">
             <option value="">Để trống, chờ vòng quay</option>
             {movies.map((m) => (
               <option key={m.id} value={m.id}>
@@ -106,37 +125,75 @@ export const WeekendSessionSection: React.FC<WeekendSessionSectionProps> = ({
           </select>
         </div>
         <div className="flex items-center justify-end gap-2.5 pt-2">
-          <button type="button" onClick={() => setShowCreateModal(false)} className="btn btn-quiet">Hủy</button>
-          <button type="submit" className="btn btn-primary">Tạo kèo</button>
+          <button type="button" onClick={() => setForm(null)} className="btn btn-quiet">Hủy</button>
+          <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Đang lưu…' : form.id ? 'Lưu' : 'Tạo kèo'}</button>
         </div>
       </form>
     </Modal>
+  );
+
+  const picker = (upcoming.length > 1 || past.length > 0) && (
+    <div className="flex flex-wrap items-center gap-2.5 mb-8">
+      {upcoming.length > 0 && (
+        <div className="seg">
+          {upcoming.map((s) => (
+            <button key={s.id} aria-pressed={s === currentSession} onClick={() => setOpenId(s.id)}>{dayLabel(s)}</button>
+          ))}
+        </div>
+      )}
+      {past.length > 0 && (
+        <select value={isPast ? currentSession.id : ''} onChange={(e) => setOpenId(e.target.value)} className="input !w-auto max-w-full" aria-label="Kèo đã qua">
+          <option value="">Kèo đã qua ({past.length})</option>
+          {past.map((s) => (
+            <option key={s.id} value={s.id}>{dayLabel(s)}.{s.date.slice(0, 4)} · {s.title}</option>
+          ))}
+        </select>
+      )}
+    </div>
   );
 
   if (!currentSession) {
     return (
       <section>
         <SectionHeader jp="スケジュール" kicker="Lịch chiếu" title="Chưa có kèo" description="Lên lịch buổi chiếu cuối tuần, chọn phim và phân công mồi nhậu cùng anh em." />
-        <button onClick={() => setShowCreateModal(true)} className="btn btn-primary btn-lg">
+        {picker}
+        <button onClick={openCreateForm} className="btn btn-primary btn-lg">
           <Plus className="w-[18px] h-[18px]" strokeWidth={2.75} />
           Lên lịch chiếu
         </button>
-        {createModal}
+        {formModal}
       </section>
     );
   }
 
-  const when = formatSessionDate(currentSession.date);
+  const days = daysUntil(currentSession.date, today);
   const goingCount = currentSession.attendees.filter(a => a.status === 'going').length;
 
   return (
     <section>
-      <SectionHeader jp="スケジュール" kicker="Kèo cuối tuần sắp tới" title={`${when.weekday} · ${when.dayMonth}`}>
-        <button onClick={() => setShowCreateModal(true)} className="btn btn-quiet btn-sm">
+      <SectionHeader jp="スケジュール" kicker={isPast ? 'Kèo đã qua' : currentSession === upcoming[0] ? 'Kèo sắp tới' : 'Kèo sau đó'} title={dayLabel(currentSession)}>
+        <button
+          onClick={() => setForm({ id: currentSession.id, title: currentSession.title, date: currentSession.date, location: currentSession.location, selectedMovieId: selectedMovie?.id ?? '' })}
+          className="btn btn-quiet btn-sm"
+        >
+          <Edit3 className="w-4 h-4" />
+          Sửa
+        </button>
+        <button
+          onClick={() => {
+            if (window.confirm(`Xóa kèo “${currentSession.title}” ngày ${dayLabel(currentSession)}? Điểm danh và mồi nhậu của kèo này cũng mất.`)) onDeleteSession(currentSession.id);
+          }}
+          className="btn btn-quiet btn-sm"
+        >
+          <Trash2 className="w-4 h-4" />
+          Xóa
+        </button>
+        <button onClick={openCreateForm} className="btn btn-quiet btn-sm">
           <Plus className="w-4 h-4" strokeWidth={2.5} />
           Tạo kèo khác
         </button>
       </SectionHeader>
+      {picker}
 
       {/* Countdown + meta */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 mb-10">
@@ -147,12 +204,10 @@ export const WeekendSessionSection: React.FC<WeekendSessionSectionProps> = ({
           </div>
 
           <div className="mt-8 inline-block border-[1.5px] border-ink rounded-lg bg-card px-6 py-4">
-            {daysToSunday === 0 ? (
-              <div className="display text-[clamp(48px,8vw,80px)] leading-[0.85]">Hôm nay!</div>
-            ) : (
-              <div className="display text-[clamp(48px,8vw,80px)] leading-[0.85] tabular-nums">{String(daysToSunday).padStart(2, '0')}</div>
-            )}
-            <div className="label mt-2">{daysToSunday === 0 ? 'Chủ nhật rồi, lên phim' : 'Ngày tới Chủ nhật'}</div>
+            <div className="display text-[clamp(48px,8vw,80px)] leading-[0.85] tabular-nums">
+              {isPast ? 'Đã qua' : days === 0 ? 'Hôm nay!' : String(days).padStart(2, '0')}
+            </div>
+            <div className="label mt-2">{isPast ? `${-days} ngày trước` : days === 0 ? 'Đến giờ lên phim' : 'Ngày nữa tới kèo'}</div>
           </div>
         </div>
 
@@ -167,7 +222,7 @@ export const WeekendSessionSection: React.FC<WeekendSessionSectionProps> = ({
                 className="w-32 sm:w-40 shrink-0 object-cover border-r-[1.5px] border-ink"
               />
               <div className="p-5 min-w-0 flex flex-col">
-                <div className="label">Phim hôm nay</div>
+                <div className="label">{days === 0 ? 'Phim hôm nay' : 'Phim đã chốt'}</div>
                 <div className="mt-1.5 text-[19px] font-bold leading-snug line-clamp-2">{selectedMovie.title}</div>
                 <div className="mt-1 text-[13px] text-ink-3">
                   {selectedMovie.year} · {selectedMovie.durationMinutes} phút · {selectedMovie.platform}
@@ -185,7 +240,9 @@ export const WeekendSessionSection: React.FC<WeekendSessionSectionProps> = ({
             <div className="panel screentone h-full min-h-[200px] grid place-items-center p-6">
               <div className="bg-card border-[1.5px] border-ink rounded-md px-5 py-4 text-center">
                 <div className="font-bold">Chưa chốt phim</div>
-                <p className="mt-1 text-[13px] text-ink-2">Dùng vòng quay hoặc chọn từ kho phim.</p>
+                <p className="mt-1 text-[13px] text-ink-2">
+                  {currentSession === upcoming[0] ? 'Dùng vòng quay hoặc chọn từ kho phim.' : 'Bấm “Sửa” để chọn phim cho kèo này.'}
+                </p>
               </div>
             </div>
           )}
@@ -200,20 +257,24 @@ export const WeekendSessionSection: React.FC<WeekendSessionSectionProps> = ({
             <span className="label">{goingCount} có mặt</span>
           </div>
           <div className="p-5">
-            <div className="field-label">Bạn ({currentUser}) đi không?</div>
-            <div className="seg">
-              <button aria-pressed={myAttendance?.status === 'going'} onClick={() => onCheckin(currentSession.id, currentUser, 'going', 'Có mặt 100%')}>
-                Có mặt
-              </button>
-              <button aria-pressed={myAttendance?.status === 'late'} onClick={() => onCheckin(currentSession.id, currentUser, 'late', 'Đến muộn 15p')}>
-                Đến muộn
-              </button>
-              <button aria-pressed={myAttendance?.status === 'busy'} onClick={() => onCheckin(currentSession.id, currentUser, 'busy', 'Kẹt việc')}>
-                Bận
-              </button>
-            </div>
+            {!isPast && (
+              <>
+                <div className="field-label">Bạn ({currentUser}) đi không?</div>
+                <div className="seg mb-5">
+                  <button aria-pressed={myAttendance?.status === 'going'} onClick={() => onCheckin(currentSession.id, currentUser, 'going', 'Có mặt 100%')}>
+                    Có mặt
+                  </button>
+                  <button aria-pressed={myAttendance?.status === 'late'} onClick={() => onCheckin(currentSession.id, currentUser, 'late', 'Đến muộn 15p')}>
+                    Đến muộn
+                  </button>
+                  <button aria-pressed={myAttendance?.status === 'busy'} onClick={() => onCheckin(currentSession.id, currentUser, 'busy', 'Kẹt việc')}>
+                    Bận
+                  </button>
+                </div>
+              </>
+            )}
 
-            <ul className="mt-5 divide-y divide-line max-h-60 overflow-y-auto">
+            <ul className="divide-y divide-line max-h-60 overflow-y-auto">
               {currentSession.attendees.map((a, idx) => (
                 <li key={idx} className="flex items-center gap-3 py-2.5">
                   <span className="grid place-items-center w-8 h-8 shrink-0 rounded-full bg-ink text-paper text-[12px] font-bold">
@@ -236,7 +297,13 @@ export const WeekendSessionSection: React.FC<WeekendSessionSectionProps> = ({
         <div className="panel">
           <div className="flex items-center justify-between px-5 h-12 border-b-[1.5px] border-ink">
             <span className="label !text-ink">Mồi nhậu · {currentSession.snackDuty.length}</span>
-            <button onClick={() => setShowAddSnackModal(true)} className="btn btn-quiet btn-sm -mr-2">
+            <button
+              onClick={() => {
+                setSnackPerson(currentUser);
+                setShowAddSnackModal(true);
+              }}
+              className="btn btn-quiet btn-sm -mr-2"
+            >
               <Plus className="w-4 h-4" strokeWidth={2.5} />
               Góp mồi
             </button>
@@ -268,7 +335,7 @@ export const WeekendSessionSection: React.FC<WeekendSessionSectionProps> = ({
             <div>
               <label className="field-label" htmlFor="snack-person">Ai mang</label>
               <select id="snack-person" value={snackPerson} onChange={(e) => setSnackPerson(e.target.value)} className="input">
-                {BROTHERS_LIST.map((b) => (
+                {[...new Set([...BROTHERS_LIST, currentUser])].map((b) => (
                   <option key={b} value={b}>{b}</option>
                 ))}
               </select>
@@ -290,13 +357,13 @@ export const WeekendSessionSection: React.FC<WeekendSessionSectionProps> = ({
                 <X className="w-4 h-4" />
                 Hủy
               </button>
-              <button type="submit" className="btn btn-primary">Lưu</button>
+              <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Đang lưu…' : 'Lưu'}</button>
             </div>
           </form>
         </Modal>
       )}
 
-      {createModal}
+      {formModal}
     </section>
   );
 };

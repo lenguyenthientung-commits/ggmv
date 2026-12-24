@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
 // Shared building blocks of the Storyboard design system.
@@ -49,7 +49,42 @@ interface ModalProps {
 
 const SIZES = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-5xl' };
 
+// The phone's Back button closes the top sheet instead of leaving the site: every open sheet owns one history entry
+const sheets: { close: () => void }[] = []; // last = top
+let goingBack = false; // our own history.go, not a person pressing Back
+const sheetEntries = (): number => history.state?.sheet ?? 0;
+
+function syncSheets() {
+  const missing = sheets.length - sheetEntries();
+  for (let i = 0; i < missing; i++) history.pushState({ sheet: sheetEntries() + 1 }, '');
+  if (missing < 0 && !goingBack) {
+    goingBack = true;
+    history.go(missing);
+  }
+}
+
+window.addEventListener('popstate', () => {
+  if (!goingBack && sheets.length > sheetEntries()) sheets.at(-1)!.close();
+  goingBack = false;
+  setTimeout(syncSheets); // a sheet may refuse to close (unsaved scores): it then gets its entry back
+});
+
+export function useBackCloses(onClose: () => void) {
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  useEffect(() => {
+    const sheet = { close: () => latest.current() };
+    sheets.push(sheet);
+    setTimeout(syncSheets);
+    return () => {
+      sheets.splice(sheets.indexOf(sheet), 1);
+      setTimeout(syncSheets);
+    };
+  }, []);
+}
+
 export const Modal: React.FC<ModalProps> = ({ onClose, children, tone = 'paper', size = 'md', label }) => {
+  useBackCloses(onClose);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);

@@ -6,6 +6,7 @@ import type { Movie } from '../types/cinema';
 import { buildPersonal, type WrappedData } from '../utils/wrapped';
 import { sounds } from '../utils/soundEffects';
 import { soundtrack } from '../utils/soundtrack';
+import { useBackCloses } from './ui';
 
 const SUSPENSE_MS = 3600;
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -310,6 +311,7 @@ function buildSlides(d: WrappedData, viewer: string | undefined, revealed: boole
 }
 
 export const Wrapped: React.FC<{ data: WrappedData; viewer?: string; onClose: () => void }> = ({ data, viewer, onClose }) => {
+  useBackCloses(onClose);
   const [index, setIndex] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
   const [revealed, setRevealed] = useState(reducedMotion);

@@ -65,6 +65,9 @@ export const AddMovieModal: React.FC<AddMovieModalProps> = ({
   const [synopsis, setSynopsis] = useState('');
   const [whyWatch, setWhyWatch] = useState('');
 
+  // The draft stays when the name changes, only the proposer follows
+  useEffect(() => setSuggestedBy(currentUser), [currentUser]);
+
   // Handle live debounced search as user types in the Smart Search box
   useEffect(() => {
     if (!searchQuery.trim() || searchQuery.trim().length < 2) {
@@ -329,7 +332,7 @@ export const AddMovieModal: React.FC<AddMovieModalProps> = ({
           <div>
             <label className="field-label" htmlFor="m-by">Người đề xuất *</label>
             <select id="m-by" value={suggestedBy} onChange={(e) => setSuggestedBy(e.target.value)} className="input">
-              {BROTHERS_LIST.map((b) => (
+              {[...new Set([...BROTHERS_LIST, currentUser])].map((b) => (
                 <option key={b} value={b}>{b}</option>
               ))}
             </select>
@@ -369,7 +372,7 @@ export const AddMovieModal: React.FC<AddMovieModalProps> = ({
           </div>
           <div>
             <label className="field-label" htmlFor="m-watch">Link xem phim (watchUrl)</label>
-            <input id="m-watch" type="url" placeholder="https://… (Netflix, Drive, Web)" value={watchUrl} onChange={(e) => setWatchUrl(e.target.value)} className="input" />
+            <input id="m-watch" type="text" inputMode="url" placeholder="https://… (Netflix, Drive, Web)" value={watchUrl} onChange={(e) => setWatchUrl(e.target.value)} className="input" />
           </div>
         </div>
 

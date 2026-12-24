@@ -1,12 +1,13 @@
 import React, { useState, useMemo } from 'react';
 import { Movie, ReviewSubmission } from '../types/cinema';
 import { MovieCard } from './MovieCard';
-import { Search, RotateCcw, Plus } from 'lucide-react';
+import { Search, Plus } from 'lucide-react';
 import { sounds } from '../utils/soundEffects';
 import { SectionHeader } from './ui';
 import { SearchEgg, searchEggFor } from './EasterEggs';
 import { Shiba } from './Shiba';
 import { countriesOf, countryName } from '../data/filmCountries';
+import { foldText } from '../utils/foldText';
 
 interface MovieListProps {
   movies: Movie[];
@@ -17,8 +18,7 @@ interface MovieListProps {
   onOpenTrailer: (movie: Movie) => void;
   onDeleteMovie: (movieId: string) => void;
   onOpenAddModal: () => void;
-  onResetData: () => void;
-  onUpdateWatchUrl?: (movieId: string, watchUrl: string) => void;
+  onUpdateWatchUrl?: (movieId: string, watchUrl: string) => Promise<boolean>;
   onSubmitReviews?: (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => Promise<boolean>;
   onDeleteReview?: (movieId: string, reviewId: string) => void;
 }
@@ -34,7 +34,6 @@ export const MovieList: React.FC<MovieListProps> = ({
   onOpenTrailer,
   onDeleteMovie,
   onOpenAddModal,
-  onResetData,
   onUpdateWatchUrl,
   onSubmitReviews,
   onDeleteReview,
@@ -73,17 +72,12 @@ export const MovieList: React.FC<MovieListProps> = ({
       list = list.filter(m => m.genres.includes(genreFilter));
     }
 
-    // Search query
+    // Search query, typed with or without accents
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = list.filter(
-        m =>
-          m.title.toLowerCase().includes(q) ||
-          (m.originalTitle && m.originalTitle.toLowerCase().includes(q)) ||
-          m.suggestedBy.toLowerCase().includes(q) ||
-          (m.director && m.director.toLowerCase().includes(q)) ||
-          m.genres.some(g => g.toLowerCase().includes(q)) ||
-          countriesOf(m).some(c => c.toLowerCase().includes(q) || countryName(c).toLowerCase().includes(q))
+      const q = foldText(searchQuery.trim());
+      list = list.filter(m =>
+        [m.title, m.originalTitle, m.suggestedBy, m.director, ...m.genres, ...countriesOf(m).flatMap(c => [c, countryName(c)])]
+          .some(text => text && foldText(text).includes(q))
       );
     }
 
@@ -145,20 +139,6 @@ export const MovieList: React.FC<MovieListProps> = ({
               <option key={g} value={g}>{g}</option>
             ))}
           </select>
-
-          <button
-            onClick={() => {
-              if (window.confirm('Khôi phục danh sách phim mẫu mặc định?')) {
-                sounds.playVintageSwitch();
-                onResetData();
-              }
-            }}
-            className="btn-icon shrink-0"
-            title="Khôi phục dữ liệu mẫu"
-            aria-label="Khôi phục dữ liệu mẫu"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
         </div>
       </div>
 

@@ -3,7 +3,8 @@ import confetti from 'canvas-confetti';
 import { Movie, ReviewSubmission } from '../types/cinema';
 import { sounds } from '../utils/soundEffects';
 import { rareWeights } from '../utils/rareWeight';
-import { RotateCcw, Play, Check, Shuffle, X, ExternalLink, Star } from 'lucide-react';
+import { webUrl } from '../utils/links';
+import { Play, Check, Shuffle, X, ExternalLink, Star } from 'lucide-react';
 import { Modal, SectionHeader } from './ui';
 import { soundtrack } from '../utils/soundtrack';
 import { playFx, unlockSecret } from '../badges';
@@ -13,6 +14,12 @@ import { VetoBurn, VetoHand } from './VetoCards';
 // Secret "Kẻ do dự": spins since the last confirmed pick, kept across tab switches
 let unconfirmedSpins = 0;
 
+// The last draw. It is saved the moment the wheel starts, so a reload cannot undo it.
+// shortcut: known only to the device that spun, move it to the server if people re-spin on another phone.
+interface SpinResult { movieId: string; watched: boolean; at: number }
+const RESULT_KEY = 'ggmv_spin_result';
+const RESULT_LASTS = 12 * 60 * 60 * 1000; // one film night: a forgotten result does not block the next one
+
 type WeightMode = 'votes' | 'even' | 'rare';
 const WEIGHT_LABEL: Record<WeightMode, string> = { votes: 'Theo vote', even: 'Chia đều', rare: 'Ưu tiên ít xem' };
 
@@ -20,7 +27,7 @@ interface RandomWheelProps {
   movies: Movie[];
   currentUser: string;
   onOpenRules?: () => void;
-  onLockIn: (movie: Movie) => void;
+  onLockIn: (movie: Movie) => Promise<boolean>;
   onOpenTrailer: (movie: Movie) => void;
   onSubmitReviews?: (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => Promise<boolean>;
   onDeleteReview?: (movieId: string, reviewId: string) => void;
@@ -78,7 +85,7 @@ const SpeedLines: React.FC = () => (
 );
 
 export const RandomWheel: React.FC<RandomWheelProps> = ({
-  movies,
+  movies: liveMovies,
   currentUser,
   onLockIn,
   onOpenTrailer,
@@ -96,8 +103,20 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
 
   // Spin State
   const [isSpinning, setIsSpinning] = useState(false);
-  const [winnerMovie, setWinnerMovie] = useState<Movie | null>(null);
+  const [result, setResult] = useState<SpinResult | null>(() => JSON.parse(localStorage.getItem(RESULT_KEY) || 'null'));
   const [showWinnerModal, setShowWinnerModal] = useState(false);
+  const [isLocking, setIsLocking] = useState(false);
+
+  // Someone else's change must not move the slices under a turning wheel
+  const frozenMovies = useRef(liveMovies);
+  if (!isSpinning) frozenMovies.current = liveMovies;
+  const movies = frozenMovies.current;
+
+  // A result holds the wheel until it is locked in, vetoed, or its film is marked watched elsewhere
+  const winnerMovie = movies.find((m) => m.id === result?.movieId);
+  const pending = !isSpinning && !!result && !!winnerMovie && winnerMovie.watched === result.watched && Date.now() - result.at < RESULT_LASTS;
+  const locked = isSpinning || pending;
+  const watchLink = webUrl(winnerMovie?.watchUrl);
 
   // Rating modal for winner movie
   const [isRatingOpen, setIsRatingOpen] = useState(false);
@@ -362,6 +381,14 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
   };
 
   useEffect(() => {
+    // Keep a held result under the pointer: after a reload, or when someone's vote moves the slices
+    const held = pending && slices.find((s) => s.movie.id === result.movieId);
+    if (held) {
+      const pointer = pointerAt(currentAngleRef.current);
+      if (pointer < held.startAngle || pointer >= held.endAngle) {
+        currentAngleRef.current = 1.5 * Math.PI - (held.startAngle + held.endAngle) / 2;
+      }
+    }
     drawWheel(currentAngleRef.current);
     // Redraw once web fonts are ready so canvas text uses them
     document.fonts?.ready.then(() => drawWheel(currentAngleRef.current));
@@ -392,7 +419,7 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
     sounds.playVintageSwitch();
     sounds.startProjectorWhir();
     setIsSpinning(true);
-    setWinnerMovie(null);
+    setResult(null);
     setShowWinnerModal(false);
     setProphecyBy(null);
 
@@ -419,6 +446,8 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
     // backwards through the slices: it entered through endAngle and would leave through startAngle.
     const landing = pointerAt(target);
     const landed = slices.find((s) => landing >= s.startAngle && landing < s.endAngle) ?? slices[0];
+    const drawn: SpinResult = { movieId: landed.movie.id, watched: landed.movie.watched, at: Date.now() };
+    localStorage.setItem(RESULT_KEY, JSON.stringify(drawn));
     const sinceEntered = landed.endAngle - landing;
     const beforeLeaving = landing - landed.startAngle;
 
@@ -506,7 +535,7 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
       const movie = landed.movie;
       const fakeVictory = !reducedMotion && Math.random() < 0.1;
       recordSpin(movie, fakeVictory);
-      setWinnerMovie(movie);
+      setResult(drawn);
       setNearMiss(fakeVictory);
       setProphecyBy(guessRef.current?.movieId === movie.id ? guessRef.current.member : null);
       setPhase('landed');
@@ -608,6 +637,7 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
         setIsVetoing(false);
         return;
       }
+      localStorage.removeItem(RESULT_KEY); // the card is paid, even if the page closes during the fire
       setBurningBy(judge);
     } catch {
       alert('Không kết nối được server, chưa dùng Lá Bài Veto.');
@@ -619,8 +649,21 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
     setBurningBy(null);
     setIsVetoing(false);
     vetoedMovieRef.current = winnerMovie?.id ?? null;
+    setResult(null);
+    setShowWinnerModal(false);
     handleSpin();
     setVetoNotice(`${burningBy} đã đốt một lá joker. Kết quả trước bị hủy, quay lại!`);
+  };
+
+  // Once saved, the app leaves for the premiere; otherwise the result stays here to try again
+  const handleLock = async () => {
+    if (!winnerMovie) return;
+    setIsLocking(true);
+    if (await onLockIn(winnerMovie)) {
+      unconfirmedSpins = 0;
+      localStorage.removeItem(RESULT_KEY);
+    }
+    setIsLocking(false);
   };
 
   useEffect(() => {
@@ -647,12 +690,12 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
       >
         <div className="seg">
           {(Object.keys(WEIGHT_LABEL) as WeightMode[]).map((w) => (
-            <button key={w} aria-pressed={weightMode === w} disabled={isSpinning} onClick={() => { sounds.playVintageSwitch(); setWeightMode(w); }}>{WEIGHT_LABEL[w]}</button>
+            <button key={w} aria-pressed={weightMode === w} disabled={locked} onClick={() => { sounds.playVintageSwitch(); setWeightMode(w); }}>{WEIGHT_LABEL[w]}</button>
           ))}
         </div>
         <div className="seg">
-          <button aria-pressed={onlyUnwatched} onClick={() => { sounds.playVintageSwitch(); setOnlyUnwatched(true); }}>Chưa xem</button>
-          <button aria-pressed={!onlyUnwatched} onClick={() => { sounds.playVintageSwitch(); setOnlyUnwatched(false); }}>Tất cả</button>
+          <button aria-pressed={onlyUnwatched} disabled={locked} onClick={() => { sounds.playVintageSwitch(); setOnlyUnwatched(true); }}>Chưa xem</button>
+          <button aria-pressed={!onlyUnwatched} disabled={locked} onClick={() => { sounds.playVintageSwitch(); setOnlyUnwatched(false); }}>Tất cả</button>
         </div>
       </SectionHeader>
 
@@ -699,10 +742,10 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
             {isSpinning && phase !== 'coast' ? (
               <span key={phase} className="chip chip-accent enter">{PHASE_LABEL[phase]}</span>
             ) : (
-              <div className="label">{isSpinning ? PHASE_LABEL[phase] : 'Kim đang chỉ'}</div>
+              <div className="label">{isSpinning ? PHASE_LABEL[phase] : pending ? 'Kết quả' : 'Kim đang chỉ'}</div>
             )}
             <div className={`display truncate leading-tight mt-1 transition-[font-size] ${isSpinning && phase !== 'coast' ? 'text-[28px] text-accent' : 'text-[22px]'}`}>
-              {(isSpinning ? passing : idleTitle) || '—'}
+              {(isSpinning ? passing : pending ? winnerMovie?.title : idleTitle) || '—'}
             </div>
           </div>
 
@@ -715,7 +758,7 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
               id="prophecy"
               value={guessId}
               onChange={(e) => setGuessId(e.target.value)}
-              disabled={isSpinning}
+              disabled={locked}
               className="input"
             >
               <option value="" disabled>Chọn phim bạn đoán…</option>
@@ -724,20 +767,26 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
               ))}
             </select>
           </div>
-          <button
-            onClick={() => {
-              setVetoNotice(null);
-              handleSpin();
-            }}
-            disabled={isSpinning || !guessReady}
-            className="btn btn-primary btn-lg mt-4 min-w-[220px] disabled:!opacity-75"
-          >
-            <Shuffle className={`w-[18px] h-[18px] ${isSpinning ? 'animate-spin' : ''}`} strokeWidth={2.5} />
-            {isSpinning ? 'Đang quay…' : guessReady || eligibleMovies.length === 0 ? 'Quay!' : 'Đoán phim trước đã'}
-          </button>
-          {vetoNotice && (
+          {pending ? (
+            <button onClick={() => setShowWinnerModal(true)} className="btn btn-primary btn-lg mt-4 min-w-[220px]">
+              Xem kết quả
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                setVetoNotice(null);
+                handleSpin();
+              }}
+              disabled={isSpinning || !guessReady}
+              className="btn btn-primary btn-lg mt-4 min-w-[220px] disabled:!opacity-75"
+            >
+              <Shuffle className={`w-[18px] h-[18px] ${isSpinning ? 'animate-spin' : ''}`} strokeWidth={2.5} />
+              {isSpinning ? 'Đang quay…' : guessReady || eligibleMovies.length === 0 ? 'Quay!' : 'Đoán phim trước đã'}
+            </button>
+          )}
+          {(pending || vetoNotice) && (
             <p className="mt-4 bg-card border-[1.5px] border-ink rounded-md px-3 py-1.5 text-[13px] font-semibold text-center">
-              {vetoNotice}
+              {pending ? 'Chốt phim này, hoặc giám khảo đốt một lá veto để quay lại.' : vetoNotice}
             </p>
           )}
         </div>
@@ -752,6 +801,7 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
                 id="wheel-genre"
                 value={selectedGenre}
                 onChange={(e) => setSelectedGenre(e.target.value)}
+                disabled={locked}
                 className="input"
               >
                 <option value="all">Mọi thể loại</option>
@@ -768,7 +818,7 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
                   { label: '< 2 tiếng', val: 120 },
                   { label: '< 2.5 tiếng', val: 150 },
                 ].map((opt) => (
-                  <button key={opt.val} aria-pressed={maxDuration === opt.val} onClick={() => setMaxDuration(opt.val)}>
+                  <button key={opt.val} aria-pressed={maxDuration === opt.val} disabled={locked} onClick={() => setMaxDuration(opt.val)}>
                     {opt.label}
                   </button>
                 ))}
@@ -909,27 +959,24 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
             {Object.keys(vetoCounts).length > 0 && (
               <div className="relative px-6 sm:px-9 py-4 border-t-[1.5px] border-night-line">
                 <span className="label !text-night-ink/60">Lá bài veto</span>
+                <p className="mt-1 text-[13px] text-night-ink/70">Lá của ai người đó đốt. Bạn đang dùng tên {currentUser}, đổi tên ở góc trên trang.</p>
                 <div className="mt-3 grid grid-cols-3 gap-2">
                 {Object.entries(vetoCounts).map(([judge, count]) => (
-                  <VetoHand key={judge} judge={judge} count={count} disabled={isVetoing || isSpinning} onVeto={() => handleVeto(judge)} />
+                  <VetoHand key={judge} judge={judge} count={count} disabled={isVetoing || isSpinning || isLocking || judge.toLowerCase() !== currentUser.trim().toLowerCase()} onVeto={() => handleVeto(judge)} />
                 ))}
                 </div>
               </div>
             )}
 
             <div className="relative flex flex-wrap items-center gap-2.5 px-6 sm:px-9 py-5 border-t-[1.5px] border-night-line">
-              <button onClick={() => setShowWinnerModal(false)} className="btn btn-sm">
-                <RotateCcw className="w-4 h-4" />
-                Quay lại
-              </button>
               <a
-                href={winnerMovie.watchUrl || `https://chophim.app/tim-kiem?keyword=${encodeURIComponent(winnerMovie.title)}`}
+                href={watchLink || `https://chophim.app/tim-kiem?keyword=${encodeURIComponent(winnerMovie.title)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-sm btn-primary flex items-center gap-1.5"
               >
                 <ExternalLink className="w-4 h-4" />
-                {winnerMovie.watchUrl ? 'Xem phim' : 'Tìm trên Chophim'}
+                {watchLink ? 'Xem phim' : 'Tìm trên Chophim'}
               </a>
               {winnerMovie.trailerUrl && (
                 <button
@@ -956,16 +1003,9 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
                   Chấm điểm
                 </button>
               )}
-              <button
-                onClick={() => {
-                  unconfirmedSpins = 0;
-                  onLockIn(winnerMovie);
-                  setShowWinnerModal(false);
-                }}
-                className="btn btn-primary sm:ml-auto"
-              >
+              <button onClick={handleLock} disabled={isLocking || isVetoing} className="btn btn-primary sm:ml-auto">
                 <Check className="w-4 h-4" strokeWidth={3} />
-                Chốt phim
+                {isLocking ? 'Đang chốt…' : 'Chốt phim'}
               </button>
             </div>
           </div>

@@ -10,6 +10,7 @@ import {
 } from '../easterEggs';
 import { ClassifiedArchive, AchievementHall, EndCard } from './EasterEggs';
 import { computeAverage, countedScores } from '../utils/judging';
+import { foldText } from '../utils/foldText';
 import { RatingModal } from './RatingModal';
 
 // Short archive tags for per-movie stories (the full copy lives in the classified archive)
@@ -66,13 +67,13 @@ export const WatchedArchive: React.FC<WatchedArchiveProps> = ({
 
   const rankById = new Map(watchedMovies.map((m, i) => [m.id, i + 1]));
   const frameMode = isMissingFrameQuery(query);
-  const q = query.trim().toLowerCase();
+  const q = foldText(query.trim());
   const visibleMovies = frameMode
     ? missingFrameRecords(watchedMovies)
     : q
       ? watchedMovies.filter((m) =>
           [m.title, m.originalTitle, m.suggestedBy, m.director, ...m.genres]
-            .some((v) => v && v.toLowerCase().includes(q)))
+            .some((v) => v && foldText(v).includes(q)))
       : watchedMovies;
   const witnessHint = q.includes('witness') &&
     watchedMovies.some((m) => movieStories(m, []).some((st) => st.id === 'witness-protection'));

@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Movie, ReviewSubmission, WeekendSession } from './types/cinema';
 import { buildWrapped, wrappedSeason } from './utils/wrapped';
-import { INITIAL_MOVIES, INITIAL_SESSIONS } from './data/initialData';
-import { Header } from './components/Header';
+import { dayKey, nextSunday, splitSessions } from './utils/schedule';
+import { Header, TABS, type Tab } from './components/Header';
 import { Throwback } from './components/Throwback';
 import { HeroBanner } from './components/HeroBanner';
 import { MovieList } from './components/MovieList';
@@ -16,6 +16,7 @@ import { MovieStats } from './components/MovieStats';
 import { Wrapped } from './components/Wrapped';
 import { MemberAchievements } from './components/MemberAchievements';
 import { CinemaRulesModal } from './components/CinemaRulesModal';
+import { Shiba } from './components/Shiba';
 import { ThemeId, Mode, loadTheme, loadMode, saveAppearance, applyAppearance } from './theme';
 import { WorldPref, loadWorldPref, saveWorldPref, resolveWorld, worldById } from './seasons/worlds';
 import { WorldCurtain } from './seasons/WorldCurtain';
@@ -24,15 +25,37 @@ import { ProjectorDust, IntermissionCard, BadgeToast, FxLayer, CinemaFactTrigger
 import { clubBadges, archiveBadgeIds, takeNewArchiveBadges, findBadge } from './badges';
 import { useSecretWatch } from './secretWatch';
 
+// The open tab lives in the address (#wheel): Back returns to the previous tab and a reload stays on it
+const tabFromHash = (): Tab => TABS.find(t => `#${t.id}` === window.location.hash)?.id ?? 'movies';
+
+const readJson = async (url: string) => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  return res.json();
+};
+
 export default function App() {
   const [currentUser, setCurrentUser] = useState<string>(() => {
     const saved = localStorage.getItem('cinebro_user');
     return !saved || saved === 'Shiba' ? 'Thành' : saved; // Shiba was merged into Thành
   });
 
-  const [activeTab, setActiveTab] = useState<'movies' | 'wheel' | 'sessions' | 'archive' | 'achievements' | 'stats'>('movies');
-  const [movies, setMovies] = useState<Movie[]>(INITIAL_MOVIES);
-  const [sessions, setSessions] = useState<WeekendSession[]>(INITIAL_SESSIONS);
+  const [activeTab, setTab] = useState<Tab>(tabFromHash);
+  const setActiveTab = (tab: Tab) => {
+    if (tab !== tabFromHash()) history.pushState(null, '', `#${tab}`);
+    setTab(tab);
+    window.scrollTo(0, 0);
+  };
+  useEffect(() => {
+    const onBack = () => setTab(tabFromHash());
+    window.addEventListener('popstate', onBack);
+    return () => window.removeEventListener('popstate', onBack);
+  }, []);
+  const [movies, setMovies] = useState<Movie[]>([]);
+  const [sessions, setSessions] = useState<WeekendSession[]>([]);
+  const [moviesLoaded, setMoviesLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [addCount, setAddCount] = useState(0);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [cinemaModalMovie, setCinemaModalMovie] = useState<Movie | null>(null);
   const [premiereMovie, setPremiereMovie] = useState<Movie | null>(null);
@@ -69,37 +92,66 @@ export default function App() {
     localStorage.setItem('cinebro_user', name);
   };
 
-  // Fetch initial data from server
-  const fetchData = useCallback(async () => {
+  // Re-read the lists when anyone changed something since the last look
+  const seenVersion = useRef<number | null>(null);
+  const reading = useRef(false);
+  const refresh = useCallback(async () => {
+    if (reading.current) return;
+    reading.current = true;
     try {
-      const [resMovies, resSessions] = await Promise.all([
-        fetch('/api/movies'),
-        fetch('/api/sessions'),
-      ]);
-      if (resMovies.ok) {
-        const moviesData = await resMovies.json();
-        if (Array.isArray(moviesData)) {
-          setMovies(moviesData);
-          setMoviesLoaded(true);
-        }
-      }
-      if (resSessions.ok) {
-        const sessionsData = await resSessions.json();
-        if (Array.isArray(sessionsData)) setSessions(sessionsData);
+      const { version } = await readJson('/api/version');
+      if (version !== seenVersion.current) {
+        const [moviesData, sessionsData] = await Promise.all([readJson('/api/movies'), readJson('/api/sessions')]);
+        seenVersion.current = version;
+        setMovies(moviesData);
+        setSessions(sessionsData);
+        setMoviesLoaded(true);
       }
     } catch {
-      // Fallback already populated with INITIAL_MOVIES and INITIAL_SESSIONS
+      setLoadFailed(true); // only shown while nothing is on screen yet; the next look tries again
+    } finally {
+      reading.current = false;
     }
   }, []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    refresh();
+    const look = () => { if (!document.hidden) refresh(); };
+    const timer = setInterval(look, 5000);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [refresh]);
+
+  // Send one change. Returns the server's answer, or says why nothing was saved and returns null
+  const save = async <T,>(url: string, method: 'POST' | 'PATCH' | 'DELETE', body?: object): Promise<T | null> => {
+    let problem = 'Không kết nối được server, thay đổi chưa được lưu.';
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) return data;
+      problem = res.status === 401
+        ? 'Phiên đăng nhập đã hết hạn. Tải lại trang để đăng nhập, rồi làm lại.'
+        : data.error || 'Không lưu được, hãy thử lại.';
+    } catch {
+      // offline: the message above says it
+    }
+    seenVersion.current = null; // the next look re-reads the lists, whatever the screen shows now
+    alert(problem);
+    return null;
+  };
+  const putMovie = (saved: Movie) => setMovies(prev => prev.map(m => (m.id === saved.id ? saved : m)));
+  const putSession = (saved: WeekendSession) => setSessions(prev => prev.map(s => (s.id === saved.id ? saved : s)));
 
   // Easter eggs: shared ledger + a toast the first time this viewer meets each badge
   const [eggEvents, setEggEvents] = useState<EggEvent[]>([]);
   const [toastQueue, setToastQueue] = useState<string[]>([]);
-  const [moviesLoaded, setMoviesLoaded] = useState(false);
   const [creditShifted, setCreditShifted] = useState(() => hasCrossSurfaceVisit());
   const dismissToast = useCallback(() => setToastQueue(q => q.slice(1)), []);
 
@@ -159,163 +211,45 @@ export default function App() {
     }
   }, [activeTab]);
 
-  // Handle add movie
+  // Handle add movie. True = saved
   const handleAddMovie = async (movieData: Partial<Movie>): Promise<boolean> => {
-    try {
-      const res = await fetch('/api/movies', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(movieData),
-      });
-      if (res.ok) {
-        const savedMovie = await res.json();
-        setMovies(prev => [savedMovie, ...prev]);
-        return true;
-      } else {
-        const error = await res.json().catch(() => ({}));
-        if (res.status === 409) {
-          alert(error.error || 'Phim này đã có trong kho.');
-          return false;
-        }
-        // Keep offline/local mode usable when the API is unavailable.
-        const normalizeTitle = (value: unknown) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().replace(/[^a-z0-9]/g, '');
-        const incomingTitle = normalizeTitle(movieData.originalTitle || movieData.title);
-        const incomingYear = Number(movieData.year) || undefined;
-        const duplicate = movies.find(m => {
-          const titleMatch = [m.title, m.originalTitle].some(title => normalizeTitle(title) === incomingTitle);
-          return titleMatch && (!incomingYear || !m.year || Number(m.year) === incomingYear);
-        });
-        if (duplicate) {
-          alert(`“${duplicate.title}” (${duplicate.year}) đã có trong kho.`);
-          return false;
-        }
-        const fallbackMovie: Movie = {
-          id: `movie-${Date.now()}`,
-          title: movieData.title || 'Phim mới',
-          originalTitle: movieData.originalTitle,
-          year: movieData.year || 2024,
-          durationMinutes: movieData.durationMinutes || 120,
-          genres: movieData.genres || ['Chính kịch'],
-          director: movieData.director,
-          country: movieData.country,
-          suggestedBy: movieData.suggestedBy || currentUser,
-          vibe: movieData.vibe || 'Hành động đỉnh cao',
-          platform: movieData.platform || 'Netflix',
-          posterUrl: movieData.posterUrl || 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=600&q=80',
-          trailerUrl: movieData.trailerUrl,
-          watchUrl: movieData.watchUrl,
-          synopsis: movieData.synopsis || '',
-          whyWatch: movieData.whyWatch || '',
-          votes: [currentUser],
-          watched: false,
-          createdAt: new Date().toISOString(),
-        };
-        setMovies(prev => [fallbackMovie, ...prev]);
-        return true;
-      }
-    } catch {
-      const normalizeTitle = (value: unknown) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().replace(/[^a-z0-9]/g, '');
-      const incomingTitle = normalizeTitle(movieData.originalTitle || movieData.title);
-      const incomingYear = Number(movieData.year) || undefined;
-      const duplicate = movies.find(m => [m.title, m.originalTitle].some(title => normalizeTitle(title) === incomingTitle) && (!incomingYear || !m.year || Number(m.year) === incomingYear));
-      if (duplicate) {
-        alert(`“${duplicate.title}” (${duplicate.year}) đã có trong kho.`);
-        return false;
-      }
-      const fallbackMovie: Movie = {
-        id: `movie-${Date.now()}`, title: movieData.title || 'Phim mới', originalTitle: movieData.originalTitle,
-        year: movieData.year || 2024, durationMinutes: movieData.durationMinutes || 120,
-        genres: movieData.genres || ['Chính kịch'], director: movieData.director, country: movieData.country,
-        suggestedBy: movieData.suggestedBy || currentUser, vibe: movieData.vibe || 'Hành động đỉnh cao',
-        platform: movieData.platform || 'Netflix', posterUrl: movieData.posterUrl || 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=600&q=80',
-        trailerUrl: movieData.trailerUrl, watchUrl: movieData.watchUrl, synopsis: movieData.synopsis || '',
-        whyWatch: movieData.whyWatch || '', votes: [currentUser], watched: false, createdAt: new Date().toISOString(),
-      };
-      setMovies(prev => [fallbackMovie, ...prev]);
-      return true;
-    }
+    const saved = await save<Movie>('/api/movies', 'POST', movieData);
+    if (!saved) return false;
+    setMovies(prev => [saved, ...prev.filter(m => m.id !== saved.id)]);
+    setAddCount(n => n + 1);
+    return true;
   };
 
-  // Handle update watchUrl for existing movie
-  const handleUpdateWatchUrl = async (movieId: string, watchUrl: string) => {
-    const cleaned = watchUrl ? watchUrl.trim() : undefined;
-    setMovies(prev => prev.map(m => m.id === movieId ? { ...m, watchUrl: cleaned } : m));
-    try {
-      await fetch(`/api/movies/${movieId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ watchUrl: cleaned || '' }),
-      });
-    } catch (err) {
-      console.error('Failed to update watchUrl:', err);
-    }
+  // Handle update watchUrl for existing movie. True = saved
+  const handleUpdateWatchUrl = async (movieId: string, watchUrl: string): Promise<boolean> => {
+    const saved = await save<Movie>(`/api/movies/${movieId}`, 'PATCH', { watchUrl: watchUrl.trim() });
+    if (saved) putMovie(saved);
+    return !!saved;
   };
 
   // Handle delete movie
   const handleDeleteMovie = async (movieId: string) => {
-    setMovies(prev => prev.filter(m => m.id !== movieId));
-    try {
-      await fetch(`/api/movies/${movieId}`, { method: 'DELETE' });
-    } catch {
-      // Silent error
-    }
+    if (await save(`/api/movies/${movieId}`, 'DELETE')) setMovies(prev => prev.filter(m => m.id !== movieId));
   };
 
-  // Handle toggle vote
+  // Handle toggle vote: shown at once, taken back if it was not saved
   const handleToggleVote = async (movieId: string) => {
-    // Optimistic update
-    setMovies(prev =>
-      prev.map(m => {
-        if (m.id !== movieId) return m;
-        const hasVoted = m.votes?.includes(currentUser);
-        const newVotes = hasVoted
-          ? m.votes.filter(v => v !== currentUser)
-          : [...(m.votes || []), currentUser];
-        return { ...m, votes: newVotes };
-      })
-    );
-
-    try {
-      await fetch(`/api/movies/${movieId}/vote`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userName: currentUser }),
-      });
-    } catch {
-      // Revert if error
-      fetchData();
-    }
+    const movie = movies.find(m => m.id === movieId);
+    if (!movie) return;
+    const votes = movie.votes || [];
+    putMovie({ ...movie, votes: votes.includes(currentUser) ? votes.filter(v => v !== currentUser) : [...votes, currentUser] });
+    putMovie((await save<Movie>(`/api/movies/${movieId}/vote`, 'POST', { userName: currentUser })) ?? movie);
   };
 
-  // Handle mark watched / review
-  const handleMarkWatched = async (movie: Movie) => {
-    const updatedWatched = !movie.watched;
-    setMovies(prev =>
-      prev.map(m =>
-        m.id === movie.id
-          ? {
-              ...m,
-              watched: updatedWatched,
-              watchedDate: updatedWatched ? new Date().toISOString().split('T')[0] : undefined,
-            }
-          : m
-      )
-    );
-
-    try {
-      const res = await fetch(`/api/movies/${movie.id}/watched`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ watched: updatedWatched }),
-      });
-      if (res.ok) {
-        const updated = await res.json();
-        setMovies(prev => prev.map(m => (m.id === movie.id ? updated : m)));
-      }
-      fetchEggs();
-    } catch {
-      fetchData();
-    }
+  // Handle mark watched / unwatched. True = saved
+  const handleMarkWatched = async (movie: Movie): Promise<boolean> => {
+    const watched = !movie.watched;
+    if (!watched && !window.confirm(`Bỏ dấu đã xem của “${movie.title}”? Ngày xem đã ghi sẽ bị xóa.`)) return false;
+    putMovie({ ...movie, watched, watchedDate: watched ? new Date().toISOString().split('T')[0] : undefined });
+    const saved = await save<Movie>(`/api/movies/${movie.id}/watched`, 'POST', { watched });
+    putMovie(saved ?? movie);
+    if (saved) fetchEggs();
+    return !!saved;
   };
 
   // Submit one or more reviews in a single batch. Shown only once the server has them; true = saved
@@ -347,18 +281,10 @@ export default function App() {
 
   // Delete review
   const handleDeleteReview = async (movieId: string, reviewId: string) => {
-    try {
-      const res = await fetch(`/api/movies/${movieId}/reviews/${reviewId}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        const updated = await res.json();
-        setMovies(prev => prev.map(m => (m.id === movieId ? updated : m)));
-        fetchEggs();
-      }
-    } catch {
-      fetchData();
-    }
+    const saved = await save<Movie>(`/api/movies/${movieId}/reviews/${reviewId}`, 'DELETE');
+    if (!saved) return;
+    putMovie(saved);
+    fetchEggs();
   };
 
   // Save judges' scores (Teng, Lộc, Thành)
@@ -388,133 +314,78 @@ export default function App() {
     }
   };
 
-  const assignToSession = async (movie: Movie) => {
-    const firstSession = sessions[0];
-    if (firstSession) {
-      const updated = { ...firstSession, selectedMovieId: movie.id };
-      setSessions(prev => [updated, ...prev.slice(1)]);
-      try {
-        await fetch(`/api/sessions/${firstSession.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ selectedMovieId: movie.id }),
-        });
-      } catch {
-        // Fallback
-      }
-    }
+  // Create new session
+  const handleCreateSession = async (newSession: Partial<WeekendSession>) => {
+    const created = await save<WeekendSession>('/api/sessions', 'POST', newSession);
+    if (created) setSessions(prev => [created, ...prev.filter(s => s.id !== created.id)]);
+    return created;
   };
+
+  const handleUpdateSession = async (sessionId: string, changes: Partial<WeekendSession>) => {
+    const saved = await save<WeekendSession>(`/api/sessions/${sessionId}`, 'PATCH', changes);
+    if (saved) putSession(saved);
+    return saved;
+  };
+
+  const handleDeleteSession = async (sessionId: string) => {
+    if (await save(`/api/sessions/${sessionId}`, 'DELETE')) setSessions(prev => prev.filter(s => s.id !== sessionId));
+  };
+
+  // Put a film on the next party, or start one on that day when none is planned
+  const assignToSession = (movie: Movie, day: string) =>
+    upcomingSession
+      ? handleUpdateSession(upcomingSession.id, { selectedMovieId: movie.id })
+      : handleCreateSession({ title: 'Kèo chiếu phim', date: day, location: past[0]?.location, selectedMovieId: movie.id });
 
   // Select movie for upcoming weekend
   const handleSelectForWeekend = async (movie: Movie) => {
-    await assignToSession(movie);
-    setActiveTab('sessions');
+    if (await assignToSession(movie, nextSunday(new Date()))) setActiveTab('sessions');
   };
 
   // Lock in a film from the wheel: assign it to the session, mark it watched, and go to Bảng vàng
-  // without auto-opening the rating modal (rating only opens when clicking the rating button).
-  const handleLockIn = (movie: Movie) => {
+  // without auto-opening the rating modal (rating only opens when clicking the rating button). True = saved
+  const handleLockIn = async (movie: Movie): Promise<boolean> => {
+    if (!(await assignToSession(movie, dayKey(new Date())))) return false;
+    if (!movie.watched && !(await handleMarkWatched(movie))) return false;
     setPremiereMovie(movie);
-    assignToSession(movie);
-    if (!movie.watched) handleMarkWatched(movie);
     setActiveTab('archive');
+    return true;
   };
 
-  // Attendee Check-in
+  // Attendee Check-in: shown at once, taken back if it was not saved
   const handleCheckin = async (
     sessionId: string,
     name: string,
     status: 'going' | 'late' | 'maybe' | 'busy',
     note?: string
   ) => {
-    setSessions(prev =>
-      prev.map(s => {
-        if (s.id !== sessionId) return s;
-        const existing = s.attendees.find(a => a.name.toLowerCase() === name.toLowerCase());
-        let updatedAttendees = [...s.attendees];
-        if (existing) {
-          updatedAttendees = updatedAttendees.map(a =>
-            a.name.toLowerCase() === name.toLowerCase() ? { ...a, status, note } : a
-          );
-        } else {
-          updatedAttendees.push({ name, status, note });
-        }
-        return { ...s, attendees: updatedAttendees };
-      })
-    );
-
-    try {
-      await fetch(`/api/sessions/${sessionId}/checkin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, status, note }),
-      });
-    } catch {
-      fetchData();
-    }
+    const session = sessions.find(s => s.id === sessionId);
+    if (!session) return;
+    const isMe = (a: { name: string }) => a.name.toLowerCase() === name.toLowerCase();
+    putSession({
+      ...session,
+      attendees: session.attendees.some(isMe)
+        ? session.attendees.map(a => (isMe(a) ? { ...a, status, note } : a))
+        : [...session.attendees, { name, status, note }],
+    });
+    putSession((await save<WeekendSession>(`/api/sessions/${sessionId}/checkin`, 'POST', { name, status, note })) ?? session);
   };
 
-  // Add snack duty
-  const handleAddSnack = async (sessionId: string, person: string, item: string) => {
-    setSessions(prev =>
-      prev.map(s => {
-        if (s.id !== sessionId) return s;
-        return {
-          ...s,
-          snackDuty: [...s.snackDuty, { person, item }],
-        };
-      })
-    );
-
-    try {
-      await fetch(`/api/sessions/${sessionId}/snack`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ person, item }),
-      });
-    } catch {
-      fetchData();
-    }
+  // Add snack duty. True = saved
+  const handleAddSnack = async (sessionId: string, person: string, item: string): Promise<boolean> => {
+    const saved = await save<WeekendSession>(`/api/sessions/${sessionId}/snack`, 'POST', { person, item });
+    if (saved) putSession(saved);
+    return !!saved;
   };
 
-  // Create new session
-  const handleCreateSession = async (newSession: Partial<WeekendSession>) => {
-    try {
-      const res = await fetch('/api/sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newSession),
-      });
-      if (res.ok) {
-        const created = await res.json();
-        setSessions(prev => [created, ...prev]);
-      }
-    } catch {
-      fetchData();
-    }
-  };
-
-  // Reset Demo Data
-  const handleResetData = async () => {
-    try {
-      const res = await fetch('/api/reset', { method: 'POST' });
-      if (res.ok) {
-        setMovies(INITIAL_MOVIES);
-        setSessions(INITIAL_SESSIONS);
-      }
-    } catch {
-      setMovies(INITIAL_MOVIES);
-      setSessions(INITIAL_SESSIONS);
-    }
-  };
-
-  const upcomingSession = sessions[0];
-  const selectedWeekendMovie = movies.find(m => m.id === upcomingSession?.selectedMovieId && !m.watched);
+  const { upcoming, past } = splitSessions(sessions, dayKey(new Date()));
+  const upcomingSession = upcoming[0];
+  const selectedWeekendMovie = movies.find(m => m.id === upcomingSession?.selectedMovieId);
   const featuredMovies = movies
     .filter(m => !m.watched)
     .sort((a, b) => (b.votes?.length || 0) - (a.votes?.length || 0))
     .slice(0, 3);
-
+  const shownTab = moviesLoaded ? activeTab : null; // sample films must never pass for the club's own
   return (
     <div className="min-h-screen flex flex-col">
       {/* Top Bar */}
@@ -540,8 +411,23 @@ export default function App() {
         <HiddenCameo key={activeTab} movies={movies} />
         <SymmetryTitle />
 
+        {!moviesLoaded && (
+          <div className="panel screentone py-16 px-6 text-center" role="status">
+            <div className="inline-block bg-card px-6 py-5 rounded-lg border-[1.5px] border-ink">
+              <Shiba size={72} className="mx-auto mb-3" />
+              <div className="display text-[40px]">{loadFailed ? 'Chưa tải được' : 'Đang tải…'}</div>
+              {loadFailed && (
+                <>
+                  <p className="mt-2 text-[14px] text-ink-2 max-w-xs">Không lấy được dữ liệu của hội. Trang vẫn đang tự thử lại.</p>
+                  <button onClick={() => { setLoadFailed(false); refresh(); }} className="btn btn-primary mt-5">Thử lại</button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Hero: home tab only */}
-        {activeTab === 'movies' && (
+        {shownTab === 'movies' && (
           <HeroBanner
             moviesCount={movies.filter(m => !m.watched).length}
             watchedCount={movies.filter(m => m.watched).length}
@@ -555,10 +441,10 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'movies' && <Throwback movies={movies} onOpenArchive={() => setActiveTab('archive')} />}
+        {shownTab === 'movies' && <Throwback movies={movies} onOpenArchive={() => setActiveTab('archive')} />}
 
         {/* Tab 1: Kho Phim (Watchlist Vault) */}
-        {activeTab === 'movies' && (
+        {shownTab === 'movies' && (
           <MovieList
             movies={movies}
             currentUser={currentUser}
@@ -568,7 +454,6 @@ export default function App() {
             onOpenTrailer={(m) => setCinemaModalMovie(m)}
             onDeleteMovie={handleDeleteMovie}
             onOpenAddModal={() => setIsAddModalOpen(true)}
-            onResetData={handleResetData}
             onUpdateWatchUrl={handleUpdateWatchUrl}
             onSubmitReviews={handleSubmitReviews}
             onDeleteReview={handleDeleteReview}
@@ -576,7 +461,7 @@ export default function App() {
         )}
 
         {/* Tab 2: Vòng Quay May Mắn (Interactive Canvas Wheel) */}
-        {activeTab === 'wheel' && (
+        {shownTab === 'wheel' && (
           <div>
             <RandomWheel
               movies={movies}
@@ -591,7 +476,7 @@ export default function App() {
         )}
 
         {/* Tab 3: Lịch Chiếu Cuối Tuần (Weekend Session & Snacks) */}
-        {activeTab === 'sessions' && (
+        {shownTab === 'sessions' && (
           <WeekendSessionSection
             sessions={sessions}
             movies={movies}
@@ -600,11 +485,13 @@ export default function App() {
             onAddSnack={handleAddSnack}
             onOpenCinemaRoom={(m) => setCinemaModalMovie(m)}
             onCreateSession={handleCreateSession}
+            onUpdateSession={handleUpdateSession}
+            onDeleteSession={handleDeleteSession}
           />
         )}
 
         {/* Tab 4: Phòng Truyền Thống / Nhật Ký Đã Xem (Watched Archive) */}
-        {activeTab === 'archive' && (
+        {shownTab === 'archive' && (
           <WatchedArchive
             movies={movies}
             currentUser={currentUser}
@@ -616,16 +503,16 @@ export default function App() {
             onEggsChanged={fetchEggs}
           />
         )}
-        {activeTab === 'archive' && <ProjectorDust />}
-        {activeTab === 'archive' && <IntermissionCard movies={movies} />}
+        {shownTab === 'archive' && <ProjectorDust />}
+        {shownTab === 'archive' && <IntermissionCard movies={movies} />}
 
         {/* Tab: Thành tích cá nhân (per-member badges) */}
-        {activeTab === 'achievements' && (
+        {shownTab === 'achievements' && (
           <MemberAchievements movies={movies} eggEvents={eggEvents} currentUser={currentUser} />
         )}
 
         {/* Tab 5: Thống Kê Điện Ảnh (MovieStats with Recharts) */}
-        {activeTab === 'stats' && (
+        {shownTab === 'stats' && (
           <MovieStats
             movies={movies}
             onOpenWrapped={setWrappedYear}
@@ -655,6 +542,7 @@ export default function App() {
 
       {/* Add Movie Modal */}
       <AddMovieModal
+        key={addCount}
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         currentUser={currentUser}

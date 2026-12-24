@@ -8,7 +8,7 @@ import { World, WorldPref } from '../seasons/worlds';
 import { WorldMark } from '../seasons/art';
 import { playFx, unlockSecret } from '../badges';
 
-type Tab = 'movies' | 'wheel' | 'sessions' | 'archive' | 'achievements' | 'stats';
+export type Tab = 'movies' | 'wheel' | 'sessions' | 'archive' | 'achievements' | 'stats';
 
 interface HeaderProps {
   activeTab: Tab;
@@ -35,7 +35,7 @@ export const BROTHERS_LIST = [
   'Nem',
 ];
 
-const TABS: { id: Tab; label: string }[] = [
+export const TABS: { id: Tab; label: string }[] = [
   { id: 'movies', label: 'Kho phim' },
   { id: 'wheel', label: 'Vòng quay' },
   { id: 'sessions', label: 'Lịch chiếu' },

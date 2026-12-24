@@ -10,6 +10,8 @@ import type { CollectionReference, DocumentData } from 'firebase-admin/firestore
 import { INITIAL_MOVIES, INITIAL_SESSIONS } from './src/data/initialData.ts';
 import type { Movie, MovieReview, WeekendSession } from './src/types/cinema.ts';
 import { applyJudgeScores, recalcAverage } from './src/utils/judging.ts';
+import { webUrl } from './src/utils/links.ts';
+import { isDay } from './src/utils/schedule.ts';
 import { SESSION_COOKIE, SESSION_MS, createSession, passwordMatches, readCookie, verifySession } from './src/utils/session.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -20,6 +22,7 @@ const DATA_FILE = path.join(__dirname, 'cinema-storage.json');
 
 const VETO_JUDGES = ['Lil Teng', 'Lộc', 'Thành'];
 const VETO_CARDS_PER_MONTH = 3;
+const BAD_WATCH_LINK = 'Link xem phim không hợp lệ. Dán cả địa chỉ, ví dụ https://phimhay.vn/ten-phim';
 
 interface VetoState {
   month: string; // "2026-10"
@@ -159,10 +162,28 @@ function freshVetoState(): VetoState {
   };
 }
 
+// Goes up after every change to movies or sessions.
+// shortcut: lives in this one process (Render runs one); keep it in Firestore before running two
+let dataVersion = Date.now();
+
+// One Firestore read serves every open page until the next change, so live updates stay inside the free quota.
+// After a minute the list is read again anyway, to pick up edits made directly in the Firebase console.
+const lists = new Map<string, { version: number; at: number; docs: Promise<unknown[]> }>();
+function cachedList(col: CollectionReference) {
+  const hit = lists.get(col.id);
+  if (hit && hit.version === dataVersion && Date.now() - hit.at < 60_000) return hit.docs;
+  const docs = listDocs<unknown>(col);
+  lists.set(col.id, { version: dataVersion, at: Date.now(), docs });
+  docs.catch(() => lists.delete(col.id)); // never serve a failed read twice
+  return docs;
+}
+
 // Express 4 does not catch rejected promises: forward them to the error handler
 const asyncHandler = (fn: (req: Request, res: Response) => Promise<void>) =>
   (req: Request, res: Response, next: NextFunction) => {
-    fn(req, res).catch(next);
+    fn(req, res).catch(next).finally(() => {
+      if (req.method !== 'GET' && /^\/api\/(movies|sessions)/.test(req.path)) dataVersion++;
+    });
   };
 
 async function startServer() {
@@ -334,14 +355,24 @@ async function startServer() {
   });
 
   // API Endpoints
+  // Open pages poll this and re-read the lists only when it changes
+  app.get('/api/version', (_req: Request, res: Response) => {
+    res.json({ version: dataVersion });
+  });
+
   app.get('/api/movies', asyncHandler(async (_req, res) => {
-    res.json(await listDocs<Movie>(moviesCol));
+    res.json(await cachedList(moviesCol));
   }));
 
   app.post('/api/movies', asyncHandler(async (req, res) => {
     const { title, originalTitle, year, durationMinutes, genres, director, country, suggestedBy, vibe, platform, posterUrl, trailerUrl, watchUrl, synopsis, whyWatch } = req.body;
     if (!title || !suggestedBy) {
       res.status(400).json({ error: 'Tên phim và người đề xuất là bắt buộc' });
+      return;
+    }
+    const watchLink = watchUrl?.trim() ? webUrl(watchUrl) : undefined;
+    if (watchLink === null) {
+      res.status(400).json({ error: BAD_WATCH_LINK });
       return;
     }
 
@@ -363,7 +394,7 @@ async function startServer() {
       platform: platform || 'Netflix',
       posterUrl: posterUrl?.trim() || 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=600&q=80',
       trailerUrl: trailerUrl?.trim() || undefined,
-      watchUrl: watchUrl?.trim() || undefined,
+      watchUrl: watchLink,
       synopsis: synopsis ? synopsis.trim() : 'Chưa có tóm tắt chi tiết.',
       whyWatch: whyWatch ? whyWatch.trim() : 'Anh em nên xem bộ này!',
       votes: [suggestedBy.trim()], // Automatically 1 vote from submitter
@@ -391,9 +422,14 @@ async function startServer() {
   app.patch('/api/movies/:id', asyncHandler(async (req, res) => {
     const { id } = req.params;
     const { watchUrl } = req.body;
+    const watchLink = watchUrl ? webUrl(String(watchUrl)) : undefined;
+    if (watchLink === null) {
+      res.status(400).json({ error: BAD_WATCH_LINK });
+      return;
+    }
     const movie = await updateDoc<Movie>(moviesCol, id, m => {
       if (watchUrl !== undefined) {
-        m.watchUrl = watchUrl ? String(watchUrl).trim() : undefined;
+        m.watchUrl = watchLink;
       }
     });
     if (!movie) {
@@ -665,11 +701,15 @@ async function startServer() {
 
   // Weekend Sessions
   app.get('/api/sessions', asyncHandler(async (_req, res) => {
-    res.json(await listDocs<WeekendSession>(sessionsCol));
+    res.json(await cachedList(sessionsCol));
   }));
 
   app.post('/api/sessions', asyncHandler(async (req, res) => {
     const { title, date, time, selectedMovieId, location, snackDuty, attendees } = req.body;
+    if (date && !isDay(date)) {
+      res.status(400).json({ error: 'Ngày chiếu không hợp lệ' });
+      return;
+    }
     const newSession: WeekendSession = {
       id: `session-${Date.now()}`,
       title: title || 'Kèo Chiếu Phim Cuối Tuần',
@@ -685,22 +725,40 @@ async function startServer() {
     res.status(201).json(newSession);
   }));
 
-  // Choose the movie for an existing session
+  // Edit a session; only the fields sent are changed, an empty selectedMovieId clears the movie
   app.patch('/api/sessions/:id', asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { selectedMovieId } = req.body;
-    if (typeof selectedMovieId !== 'string' || !(await moviesCol.doc(selectedMovieId).get()).exists) {
+    const { title, date, location, selectedMovieId } = req.body;
+    if (date !== undefined && !isDay(date)) {
+      res.status(400).json({ error: 'Ngày chiếu không hợp lệ' });
+      return;
+    }
+    if (selectedMovieId && !(await moviesCol.doc(String(selectedMovieId)).get()).exists) {
       res.status(400).json({ error: 'Phim không hợp lệ' });
       return;
     }
     const session = await updateDoc<WeekendSession>(sessionsCol, id, session => {
-      session.selectedMovieId = selectedMovieId;
+      if (title) session.title = String(title);
+      if (date) session.date = date;
+      if (location) session.location = String(location);
+      if (selectedMovieId !== undefined) session.selectedMovieId = selectedMovieId || undefined;
     });
     if (!session) {
       res.status(404).json({ error: 'Không tìm thấy buổi chiếu' });
       return;
     }
     res.json(session);
+  }));
+
+  app.delete('/api/sessions/:id', asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const ref = sessionsCol.doc(id);
+    if ((await ref.get()).exists) {
+      await ref.delete();
+      res.json({ success: true, id });
+    } else {
+      res.status(404).json({ error: 'Không tìm thấy buổi chiếu' });
+    }
   }));
 
   // Check-in to session
@@ -749,13 +807,6 @@ async function startServer() {
     res.json(session);
   }));
 
-  // Reset demo data: wipes movies, sessions, veto cards and the easter egg ledger, then writes the sample data
-  app.post('/api/reset', asyncHandler(async (_req, res) => {
-    await Promise.all([db.recursiveDelete(moviesCol), db.recursiveDelete(sessionsCol), db.recursiveDelete(eggsCol), db.recursiveDelete(propheciesCol), vetoDoc.delete()]);
-    await writeAll({ movies: INITIAL_MOVIES, sessions: INITIAL_SESSIONS });
-    res.json({ success: true, message: 'Đã khôi phục dữ liệu mẫu thành công' });
-  }));
-
   // Static / Vite middleware
   if (!isProd) {
     const { createServer } = await import('vite');
@@ -775,7 +826,7 @@ async function startServer() {
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     console.error('API error:', err);
     const status = typeof err === 'object' && err !== null && 'status' in err && typeof err.status === 'number' ? err.status : 500;
-    res.status(status).json({ error: status === 409 && err instanceof Error ? err.message : 'Server error' });
+    res.status(status).json({ error: status === 409 && err instanceof Error ? err.message : 'Máy chủ gặp lỗi, hãy thử lại.' });
   });
 
   // Fail fast with a clear message: without credentials the Firestore client crashes the process later

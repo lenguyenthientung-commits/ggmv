@@ -7,6 +7,7 @@ import { genreReel } from '../easterEggs';
 import { markReelRead } from '../badges';
 import { countriesOf, countryName } from '../data/filmCountries';
 import { computeAverage } from '../utils/judging';
+import { webUrl } from '../utils/links';
 import { RatingModal } from './RatingModal';
 
 interface MovieCardProps {
@@ -17,7 +18,7 @@ interface MovieCardProps {
   onSelectForWeekend: (movie: Movie) => void;
   onOpenTrailer: (movie: Movie) => void;
   onDeleteMovie: (movieId: string) => void;
-  onUpdateWatchUrl?: (movieId: string, watchUrl: string) => void;
+  onUpdateWatchUrl?: (movieId: string, watchUrl: string) => Promise<boolean>;
   onSubmitReviews?: (movieId: string, submissions: ReviewSubmission[], markWatched?: boolean) => Promise<boolean>;
   onDeleteReview?: (movieId: string, reviewId: string) => void;
 }
@@ -46,6 +47,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
     if (wokenGenre) markReelRead(wokenGenre);
   }, [wokenGenre]);
 
+  const watchLink = webUrl(movie.watchUrl); // older links were saved without https://
   const myReview = movie.reviews?.find(r => r.author.toLowerCase() === currentUser.toLowerCase());
 
   const hasVoted = movie.votes?.includes(currentUser);
@@ -136,9 +138,9 @@ export const MovieCard: React.FC<MovieCardProps> = ({
           <div className="mt-auto pt-3 flex items-center justify-between gap-1">
             {voteButton()}
             <div className="flex items-center -mr-1.5">
-              {movie.watchUrl && (
+              {watchLink && (
                 <a
-                  href={movie.watchUrl}
+                  href={watchLink}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-icon !w-8 !h-8 !text-accent hover:bg-sunk"
@@ -357,9 +359,8 @@ export const MovieCard: React.FC<MovieCardProps> = ({
                       />
                       <button
                         type="button"
-                        onClick={() => {
-                          onUpdateWatchUrl?.(movie.id, watchUrlInput);
-                          setIsEditingWatchUrl(false);
+                        onClick={async () => {
+                          if (await onUpdateWatchUrl?.(movie.id, watchUrlInput)) setIsEditingWatchUrl(false);
                         }}
                         className="btn btn-primary btn-sm"
                       >
@@ -373,9 +374,9 @@ export const MovieCard: React.FC<MovieCardProps> = ({
                         Hủy
                       </button>
                     </div>
-                  ) : movie.watchUrl ? (
+                  ) : watchLink ? (
                     <p className="mt-1 text-[12.5px] truncate font-mono">
-                      <a href={movie.watchUrl} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline inline-flex items-center gap-1 font-semibold">
+                      <a href={watchLink} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline inline-flex items-center gap-1 font-semibold">
                         <ExternalLink className="w-3.5 h-3.5" />
                         {movie.watchUrl}
                       </a>
@@ -386,9 +387,9 @@ export const MovieCard: React.FC<MovieCardProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5 pt-2">
-                  {movie.watchUrl && (
+                  {watchLink && (
                     <a
-                      href={movie.watchUrl}
+                      href={watchLink}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="btn btn-primary flex items-center gap-1.5"

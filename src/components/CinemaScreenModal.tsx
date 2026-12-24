@@ -4,6 +4,7 @@ import { X, ExternalLink } from 'lucide-react';
 import { Modal } from './ui';
 import { Shiba } from './Shiba';
 import { SHIBA_RATE, shibaReview } from '../easterEggs';
+import { webUrl, youtubeEmbed } from '../utils/links';
 
 interface CinemaScreenModalProps {
   movie: Movie | null;
@@ -11,33 +12,14 @@ interface CinemaScreenModalProps {
   currentUser: string;
 }
 
-// Convert a YouTube watch / share link to an embed link
-const getEmbedUrl = (url?: string) => {
-  if (!url) return null;
-  try {
-    if (url.includes('youtube.com/watch?v=')) {
-      const id = url.split('v=')[1]?.split('&')[0];
-      return `https://www.youtube.com/embed/${id}?autoplay=1&rel=0`;
-    }
-    if (url.includes('youtu.be/')) {
-      const id = url.split('youtu.be/')[1]?.split('?')[0];
-      return `https://www.youtube.com/embed/${id}?autoplay=1&rel=0`;
-    }
-    if (url.includes('youtube.com/embed/')) {
-      return url;
-    }
-  } catch {
-    return url;
-  }
-  return url;
-};
-
 export const CinemaScreenModal: React.FC<CinemaScreenModalProps> = ({ movie, onClose, currentUser }) => {
   // Rolled once per film opened, so a re-render can't make Shiba flicker
   const shibaHere = useMemo(() => Math.random() < SHIBA_RATE, [movie?.id]);
   if (!movie) return null;
 
-  const embedUrl = getEmbedUrl(movie.trailerUrl);
+  const embedUrl = movie.trailerUrl ? youtubeEmbed(movie.trailerUrl) : null;
+  const trailerLink = webUrl(movie.trailerUrl);
+  const watchLink = webUrl(movie.watchUrl);
   const review = shibaHere ? shibaReview(movie) : null;
 
   return (
@@ -48,9 +30,9 @@ export const CinemaScreenModal: React.FC<CinemaScreenModalProps> = ({ movie, onC
           <div className="text-[16px] font-bold truncate">{movie.title}</div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {movie.watchUrl && (
+          {watchLink && (
             <a
-              href={movie.watchUrl}
+              href={watchLink}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-sm btn-primary flex items-center gap-1.5"
@@ -81,10 +63,17 @@ export const CinemaScreenModal: React.FC<CinemaScreenModalProps> = ({ movie, onC
           />
         ) : (
           <div className="absolute inset-0 grid place-items-center p-8 text-center">
-            <div>
-              <div className="display text-[44px] text-night-ink/90">Chưa có trailer</div>
-              <p className="mt-2 text-[14px] text-night-ink/60">Mở thẳng {movie.platform} để xem phim nhé.</p>
-            </div>
+            {trailerLink ? (
+              <a href={trailerLink} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
+                <ExternalLink className="w-4 h-4" />
+                {/youtu\.?be/.test(trailerLink) ? 'Mở trên YouTube' : 'Mở trailer'}
+              </a>
+            ) : (
+              <div>
+                <div className="display text-[44px] text-night-ink/90">Chưa có trailer</div>
+                <p className="mt-2 text-[14px] text-night-ink/60">Mở thẳng {movie.platform} để xem phim nhé.</p>
+              </div>
+            )}
           </div>
         )}
       </div>
