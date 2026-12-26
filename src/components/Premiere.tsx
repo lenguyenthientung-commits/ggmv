@@ -4,6 +4,7 @@ import { sounds } from '../utils/soundEffects';
 import { startShader } from '../utils/shader';
 
 const COUNT_FROM = 900, COUNT_MS = 850, REVEAL = COUNT_FROM + 3 * COUNT_MS, END = REVEAL + 4200;
+const ROOM_WAIT = 2500; // slow network: play the flat show instead of keeping the club in the dark
 
 // Projector light from above the screen: a cone of drifting smoke with dust glinting in it
 const BEAM = `
@@ -37,16 +38,42 @@ void main() {
 // Presentation only: the pick is already saved, so closing early loses nothing.
 export const Premiere: React.FC<{ movie: Movie; onDone: () => void }> = ({ movie, onDone }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const roomRef = useRef<HTMLCanvasElement | null>(null);
+  const screenRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const [count, setCount] = useState(reduced ? 0 : 4); // 4 = dark room, 3-2-1 = leader, 0 = the film
+  const [stage, setStage] = useState<'loading' | 'room' | 'flat'>(reduced ? 'flat' : 'loading');
+  const theatreRef = useRef<typeof import('../utils/theatre') | null>(null);
+
+  useEffect(() => {
+    if (reduced) return;
+    const settle = (next: 'room' | 'flat') => setStage((now) => (now === 'loading' ? next : now));
+    const timer = setTimeout(() => settle('flat'), ROOM_WAIT);
+    import('../utils/theatre').then((theatre) => { theatreRef.current = theatre; settle('room'); }, () => settle('flat'));
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onDoneRef.current();
     window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (stage === 'loading') return;
+    let closeRoom: (() => void) | undefined;
+    if (stage === 'room') {
+      try {
+        closeRoom = theatreRef.current!.openTheatre(roomRef.current!, screenRef.current!, COUNT_FROM, REVEAL);
+      } catch {
+        setStage('flat'); // no WebGL
+        return;
+      }
+    }
     const timers = [setTimeout(() => onDoneRef.current(), reduced ? 3000 : END)];
     if (!reduced) {
       sounds.startProjectorWhir();
@@ -54,14 +81,14 @@ export const Premiere: React.FC<{ movie: Movie; onDone: () => void }> = ({ movie
       timers.push(setTimeout(() => { setCount(0); sounds.playVintageWinnerFanfare(); }, REVEAL));
     }
     return () => {
-      window.removeEventListener('keydown', onKey);
+      closeRoom?.();
       timers.forEach(clearTimeout);
       sounds.stopProjectorWhir();
     };
-  }, []);
+  }, [stage]);
 
   useEffect(() => {
-    if (reduced) return;
+    if (reduced || stage !== 'flat') return;
     const canvas = canvasRef.current!;
     // Soft light needs few pixels
     canvas.width = Math.round(window.innerWidth / 1.5);
@@ -80,11 +107,11 @@ export const Premiere: React.FC<{ movie: Movie; onDone: () => void }> = ({ movie
       cancelAnimationFrame(raf);
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, []);
+  }, [stage]);
 
   return (
     <div className="premiere fixed inset-0 z-[80] overflow-hidden text-night-ink" role="dialog" aria-modal="true" aria-label={`Đã chốt phim: ${movie.title}`} onClick={onDone}>
-      <div className={`premiere-screen ${count === 4 ? '' : 'is-lit'}`}>
+      <div ref={screenRef} className={`premiere-screen ${stage === 'room' ? 'is-room' : ''} ${count === 4 ? '' : 'is-lit'}`}>
         {count > 0 && count < 4 && (
           <div key={count} className="leader" aria-hidden="true">
             <span className="leader-sweep" />
@@ -105,8 +132,9 @@ export const Premiere: React.FC<{ movie: Movie; onDone: () => void }> = ({ movie
           </div>
         )}
       </div>
-      {!reduced && <canvas ref={canvasRef} className="premiere-beam" aria-hidden="true" />}
-      <div className="premiere-seats" aria-hidden="true" />
+      {stage === 'room' && <canvas ref={roomRef} className="premiere-room" aria-hidden="true" />}
+      {stage === 'flat' && !reduced && <canvas ref={canvasRef} className="premiere-beam" aria-hidden="true" />}
+      {stage === 'flat' && <div className="premiere-seats" aria-hidden="true" />}
       <button ref={closeRef} type="button" onClick={onDone} className="absolute top-4 right-4 px-3 py-2 rounded-md text-[13px] font-semibold text-night-ink/60 hover:text-night-ink">
         Bỏ qua
       </button>
