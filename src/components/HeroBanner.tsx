@@ -5,6 +5,7 @@ import { sounds } from '../utils/soundEffects';
 import { Stat, formatSessionDate } from './ui';
 import { World } from '../seasons/worlds';
 import { WorldKeyVisual } from '../seasons/art';
+import { HeroHalftone } from './HeroHalftone';
 
 // Halloween possesses the headline letter by letter (worlds.css); other worlds ignore the spans
 // Words stay whole so the headline still wraps between words
@@ -47,7 +48,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   const when = upcomingSession ? formatSessionDate(upcomingSession.date) : null;
 
   return (
-    <section className="hero-grid grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center mb-14 sm:mb-20 pt-2 sm:pt-6">
+    <section className="hero-grid relative isolate grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center mb-14 sm:mb-20 pt-2 sm:pt-6">
+      {!world && <HeroHalftone /> /* worlds bring their own pattern */}
       {/* Headline */}
       <div className="lg:col-span-7">
         <div className="flex items-center gap-3">
