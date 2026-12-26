@@ -38,6 +38,12 @@ export function raterScores(movie: Movie): { name: string; score: number }[] {
   return Array.from(byPerson.values());
 }
 
+// The scores in `before` that the movie no longer shows: changed since, or removed
+export function replacedScores(before: { name: string; score: number }[], movie: Movie) {
+  const now = raterScores(movie);
+  return before.filter((old) => now.find((r) => norm(r.name) === norm(old.name))?.score !== old.score);
+}
+
 // Guests' scores are shown but never counted
 export const countedScores = (movie: Movie): number[] =>
   raterScores(movie).filter((r) => isJudge(r.name)).map((r) => r.score);

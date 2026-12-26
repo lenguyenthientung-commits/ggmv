@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Movie } from '../types/cinema';
-import { applyJudgeScores, computeAverage, parseScoreInput, recalcAverage } from './judging';
+import { applyJudgeScores, computeAverage, parseScoreInput, raterScores, recalcAverage, replacedScores } from './judging';
 import { rankScore } from '../easterEggs';
 
 const movie = (fields: Partial<Movie> = {}) => ({ id: 'm', ...fields }) as Movie;
@@ -88,4 +88,13 @@ test('a new score updates that judge\'s review and keeps the comment', () => {
   assert.equal(m.reviews![0].comment, 'hay');
   assert.equal(m.reviews![1].rating, 5);
   assert.equal(m.scoreAvg, 8);
+});
+
+test('a changed or cleared score is kept, an untouched or first one is not', () => {
+  const m = movie({ reviews: [review('lộc', 7), review('Nem', 5)] });
+  applyJudgeScores(m, [8, 7, null]);
+  const before = raterScores(m);
+  applyJudgeScores(m, [8, 9, 6]); // Lộc changes, Thành scores for the first time
+  m.reviews = m.reviews!.filter((r) => r.author !== 'Nem');
+  assert.deepEqual(replacedScores(before, m), [{ name: 'Lộc', score: 7 }, { name: 'Nem', score: 5 }]);
 });

@@ -6,10 +6,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { initializeApp, cert, applicationDefault } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import type { CollectionReference, DocumentData } from 'firebase-admin/firestore';
+import type { CollectionReference, DocumentData, Transaction } from 'firebase-admin/firestore';
 import { INITIAL_MOVIES, INITIAL_SESSIONS } from './src/data/initialData.ts';
 import type { Movie, MovieReview, WeekendSession } from './src/types/cinema.ts';
-import { applyJudgeScores, recalcAverage } from './src/utils/judging.ts';
+import { applyJudgeScores, raterScores, recalcAverage, replacedScores } from './src/utils/judging.ts';
 import { webUrl } from './src/utils/links.ts';
 import { isDay } from './src/utils/schedule.ts';
 import { SESSION_COOKIE, SESSION_MS, createSession, passwordMatches, readCookie, verifySession } from './src/utils/session.ts';
@@ -48,6 +48,12 @@ const vetoDoc = db.collection('meta').doc('veto');
 const eggsCol = db.collection('easterEggs');
 // R3 The Prophecy: pre-spin guesses, keyed by the spin's operationId
 const propheciesCol = db.collection('prophecies');
+// What the club would otherwise forget. Nothing reads these yet: they are kept for later.
+// spins: every finished spin by operationId; outcome 'locked' or 'veto', none = thrown back.
+//   It never says which judge burned the card.
+// scoreLog: each score as it was before it was changed or removed.
+const spinsCol = db.collection('spins');
+const scoreLogCol = db.collection('scoreLog');
 
 // ---------- Easter egg ledger (ported from GGMV "GGMV Easter Egg Events") ----------
 // Eggs only decorate: they never change the drawn movie, a score, a rank or a veto.
@@ -108,15 +114,26 @@ async function listDocs<T>(col: CollectionReference): Promise<T[]> {
 }
 
 // Read-modify-write one document in a transaction; returns null when it does not exist
-async function updateDoc<T>(col: CollectionReference, id: string, mutate: (item: T) => void): Promise<T | null> {
+async function updateDoc<T>(col: CollectionReference, id: string, mutate: (item: T, tx: Transaction) => void): Promise<T | null> {
   return db.runTransaction(async tx => {
     const ref = col.doc(id);
     const snap = await tx.get(ref);
     if (!snap.exists) return null;
     const item = stripOrder<T>(snap.data()!);
-    mutate(item);
+    mutate(item, tx);
     tx.set(ref, { ...item, _order: snap.get('_order') });
     return item;
+  });
+}
+
+// Change a movie's scores and keep the ones that this replaces, in the same transaction
+function updateScores(id: string, mutate: (movie: Movie) => void) {
+  return updateDoc<Movie>(moviesCol, id, (movie, tx) => {
+    const before = raterScores(movie);
+    mutate(movie);
+    for (const { name, score } of replacedScores(before, movie)) {
+      tx.set(scoreLogCol.doc(), { movieId: movie.id, title: movie.title, author: name, score, createdAt: new Date().toISOString() });
+    }
   });
 }
 
@@ -486,7 +503,7 @@ async function startServer() {
           ? [{ author, rating: Number(rating), comment, badge }]
           : []);
 
-    const movie = await updateDoc<Movie>(moviesCol, id, movie => {
+    const movie = await updateScores(id, movie => {
       if (typeof watched === 'boolean') {
         movie.watched = watched;
         if (watched && !movie.watchedDate) {
@@ -552,7 +569,7 @@ async function startServer() {
   // Delete review and rating
   app.delete('/api/movies/:id/reviews/:reviewId', asyncHandler(async (req, res) => {
     const { id, reviewId } = req.params;
-    const movie = await updateDoc<Movie>(moviesCol, id, movie => {
+    const movie = await updateScores(id, movie => {
       if (!movie.reviews) return;
       const targetReview = movie.reviews.find(r => r.id === reviewId);
       if (!targetReview) return;
@@ -587,7 +604,7 @@ async function startServer() {
       return;
     }
 
-    const movie = await updateDoc<Movie>(moviesCol, id, movie => {
+    const movie = await updateScores(id, movie => {
       applyJudgeScores(movie, scores);
       movie.adminNote = typeof adminNote === 'string' ? adminNote.trim() : '';
       movie.statusBadge = '🎟️ Vé Vàng VIP';
@@ -630,7 +647,7 @@ async function startServer() {
     res.status(201).json({ filed: true });
   }));
 
-  // A finished spin: NEAR_MISS when the fake-victory flourish played, DOUBLE_FEATURE when
+  // A finished spin goes on record, then the eggs: NEAR_MISS when the fake-victory flourish played, DOUBLE_FEATURE when
   // the movie just vetoed came straight back, PROPHECY when the filed guess matches.
   // Presentation records only.
   app.post('/api/eggs/spin', asyncHandler(async (req, res) => {
@@ -639,6 +656,8 @@ async function startServer() {
       res.status(400).json({ error: 'Thiếu operationId hoặc movieId' });
       return;
     }
+    // merge: a veto or a lock may already have written its outcome here
+    await spinsCol.doc(operationId).set({ operationId, movieId, title: String(movieTitle), createdAt: new Date().toISOString() }, { merge: true });
     const recorded: EggId[] = [];
     if (showedFakeVictory === true && await recordEgg('NEAR_MISS', operationId, movieId, { title: String(movieTitle), presentationOnly: true })) {
       recorded.push('NEAR_MISS');
@@ -657,6 +676,12 @@ async function startServer() {
       recorded.push('PROPHECY');
     }
     res.json({ recorded });
+  }));
+
+  // The club kept this result
+  app.post('/api/spins/:operationId/lock', asyncHandler(async (req, res) => {
+    await spinsCol.doc(req.params.operationId).set({ outcome: 'locked' }, { merge: true });
+    res.json({ locked: true });
   }));
 
   // Third distinct screening scored from the same browser
@@ -681,7 +706,7 @@ async function startServer() {
   }));
 
   app.post('/api/veto/use', asyncHandler(async (req, res) => {
-    const { judge } = req.body;
+    const { judge, operationId, movieId, movieTitle } = req.body;
     const result = await db.runTransaction(async tx => {
       const snap = await tx.get(vetoDoc);
       const stored = snap.data() as VetoState | undefined;
@@ -694,6 +719,9 @@ async function startServer() {
       }
       veto.cards[judge]--;
       tx.set(vetoDoc, veto);
+      if (operationId && movieId) { // a page opened before this was added sends neither
+        tx.set(spinsCol.doc(String(operationId)), { operationId, movieId, title: String(movieTitle), createdAt: new Date().toISOString(), outcome: 'veto' }, { merge: true });
+      }
       return { status: 200, body: veto };
     });
     res.status(result.status).json(result.body);

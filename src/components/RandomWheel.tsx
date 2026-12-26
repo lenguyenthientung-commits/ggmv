@@ -582,7 +582,6 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
   const recordSpin = (movie: Movie, showedFakeVictory: boolean) => {
     const vetoedMovieId = vetoedMovieRef.current;
     vetoedMovieRef.current = null;
-    if (!showedFakeVictory && vetoedMovieId !== movie.id && guessRef.current?.movieId !== movie.id) return;
     fetch('/api/eggs/spin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -603,13 +602,13 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
 
   // Rule 2.4: a judge burns a veto card -> the joker burns -> cancel this result and spin again
   const handleVeto = async (judge: string) => {
-    if (isVetoing) return;
+    if (isVetoing || !winnerMovie) return;
     setIsVetoing(true);
     try {
       const res = await fetch('/api/veto/use', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ judge }),
+        body: JSON.stringify({ judge, operationId: operationRef.current, movieId: winnerMovie.id, movieTitle: winnerMovie.title }),
       });
       const data = await res.json().catch(() => ({}));
       if (data?.cards) setVetoCounts(data.cards);
@@ -637,7 +636,10 @@ export const RandomWheel: React.FC<RandomWheelProps> = ({
   const handleLock = async () => {
     if (!winnerMovie) return;
     setIsLocking(true);
-    if (await onLockIn(winnerMovie)) unconfirmedSpins = 0;
+    if (await onLockIn(winnerMovie)) {
+      unconfirmedSpins = 0;
+      fetch(`/api/spins/${operationRef.current}/lock`, { method: 'POST' }).catch(() => {});
+    }
     setIsLocking(false);
   };
 
