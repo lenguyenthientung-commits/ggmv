@@ -513,6 +513,19 @@ html[data-symmetry="on"] .movie-grid > article { width: clamp(150px, 19vw, 220px
 /* ---------- Hero: moving screentone, edge to edge behind the headline ---------- */
 .hero-halftone { position: absolute; width: 0; z-index: -1; left: 50%; top: -48px; height: calc(100% + 96px); max-width: none; transform: translateX(-50%); pointer-events: none; }
 
+/* ---------- Shiba on top of the hero panel: --look-x/y (-1..1) come from the pointer ---------- */
+@keyframes shiba-wag { from { transform: rotate(-3deg); } to { transform: rotate(9deg); } }
+@keyframes shiba-blink { 0%, 95%, 100% { opacity: 0; } 96%, 98.5% { opacity: 1; } }
+.shiba-pet { display: block; position: relative; z-index: 1; width: 104px; margin-bottom: -14px; cursor: pointer; }
+.shiba-pet svg { display: block; width: 100%; overflow: visible; transform-origin: 50% 90%; }
+.shiba-head { transform: translate(calc(var(--look-x, 0) * 1.4px), calc(var(--look-y, 0) * 1px)) rotate(calc(var(--look-x, 0) * 3.5deg)); transform-origin: 33px 54px; transition: transform 160ms ease-out; }
+.shiba-glint { transform: translate(calc(var(--look-x, 0) * 1.7px), calc(var(--look-y, 0) * 2px)); transition: transform 90ms ease-out; }
+.shiba-tail { transform-origin: 72px 53px; animation: shiba-wag 900ms ease-in-out infinite alternate; }
+.shiba-pet.is-near .shiba-tail { animation-duration: 170ms; }
+.shiba-shut { opacity: 0; animation: shiba-blink 4.6s linear infinite; }
+.shiba-pet:active .shiba-shut, .shiba-pet:focus-visible .shiba-shut { opacity: 1; animation: none; }
+@media (hover: hover) { .shiba-pet:hover .shiba-shut { opacity: 1; animation: none; } }
+
 /* ---------- Premiere: the locked-in film opens on the silver screen ---------- */
 @property --sweep { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @keyframes house-dark { from { background-color: rgb(5 4 3 / 0); } }
@@ -564,6 +577,8 @@ html[data-symmetry="on"] .movie-grid > article { width: clamp(150px, 19vw, 220px
   .fx-projector-layer { animation: none; opacity: 0.35; }
   .btn, .poster-lift { transition: background-color 200ms, color 200ms; }
   .veto-card { transition: none; }
+  .shiba-tail, .shiba-shut { animation: none; }
+  .shiba-head, .shiba-glint { transition: none; }
   .premiere, .premiere-film, .premiere-backdrop { animation: none; }
   .btn-primary:hover, .btn-primary:active, .group:hover .poster-lift { transform: none; }
 }

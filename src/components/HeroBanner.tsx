@@ -6,6 +6,7 @@ import { Stat, formatSessionDate } from './ui';
 import { World } from '../seasons/worlds';
 import { WorldKeyVisual } from '../seasons/art';
 import { HeroHalftone } from './HeroHalftone';
+import { ShibaPet } from './ShibaPet';
 
 // Halloween possesses the headline letter by letter (worlds.css); other worlds ignore the spans
 // Words stay whole so the headline still wraps between words
@@ -114,6 +115,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
 
       {/* Next screening, or the season's key visual with a compact ticket */}
       <div className="lg:col-span-5">
+        <ShibaPet className="ml-auto mr-6 -mt-6 lg:-mt-10" />
         {world ? (
           <div className="world-stage">
             <div className="panel overflow-hidden shadow-[6px_6px_0_var(--color-shadow)]">
