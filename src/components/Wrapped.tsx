@@ -62,16 +62,34 @@ const Quote: React.FC<{ text: string; by: string }> = ({ text, by }) => (
   </figure>
 );
 
+// Decoration beside the winning poster: without WebGL or network the slide is simply as it was
+const Trophy: React.FC<{ year: number; title: string }> = ({ year, title }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let close: (() => void) | undefined;
+    let gone = false;
+    import('../utils/trophy')
+      .then(({ showTrophy }) => { if (!gone) close = showTrophy(ref.current!, year, title, reducedMotion()); })
+      .catch(() => {});
+    return () => { gone = true; close?.(); };
+  }, [year, title]);
+  return <canvas ref={ref} className="wrap-trophy" aria-hidden="true" />;
+};
+
 // One film in the spotlight: poster, headline, and everyone's score
 const FilmSlide: React.FC<{
   kicker: string;
   film: WrappedData['top'][number];
   note: string;
   posterClass?: string;
+  trophy?: React.ReactNode;
   children?: React.ReactNode;
-}> = ({ kicker, film, note, posterClass = '', children }) => (
+}> = ({ kicker, film, note, posterClass = '', trophy, children }) => (
   <div className="flex flex-col sm:flex-row items-center gap-6 sm:gap-12">
-    <Poster movie={film.movie} className={`w-[34vw] max-w-[150px] sm:w-[260px] sm:max-w-none shrink-0 ${posterClass}`} />
+    <div className="relative w-[34vw] max-w-[150px] sm:w-[260px] sm:max-w-none shrink-0">
+      <Poster movie={film.movie} className={`w-full ${posterClass}`} />
+      {trophy}
+    </div>
     <div className="min-w-0 w-full">
       <Kicker>{kicker}</Kicker>
       <Headline>{film.movie.title}</Headline>
@@ -242,6 +260,7 @@ function buildSlides(d: WrappedData, viewer: string | undefined, revealed: boole
       node: (
         <FilmSlide
           posterClass="wrap-poster"
+          trophy={<Trophy year={d.year} title={best.movie.title} />}
           kicker={`Phim của năm ${d.year}`}
           film={best}
           note={`Trung bình ${fmt(best.avg, 2)}. Người đề xuất: ${best.movie.suggestedBy}.`}
@@ -363,6 +382,7 @@ export const Wrapped: React.FC<{ data: WrappedData; viewer?: string; onClose: ()
   useEffect(() => {
     if (current.id !== 'best' || revealed) return;
     soundtrack.duck(true);
+    import('../utils/trophy').catch(() => {}); // fetched during the drum roll, ready for the reveal
     const timers = [600, 1600, 2600].map((ms) => setTimeout(() => sounds.playHeartbeat(), ms));
     timers.push(setTimeout(() => setRevealed(true), SUSPENSE_MS));
     return () => {

@@ -336,6 +336,9 @@ html[data-mode="dark"][data-theme="emerald"]:not([data-world]), html[data-theme=
 @keyframes wrap-poster { from { filter: blur(22px) brightness(0.25); transform: scale(0.92); } }
 .wrap-line { animation: rise 900ms var(--ease-snap) both; }
 .wrap-poster { animation: wrap-poster 1400ms var(--ease-snap) both; }
+.wrap-trophy { position: absolute; right: -48%; bottom: -7%; width: 88%; height: 78%; cursor: grab; touch-action: pan-y; }
+.wrap-trophy:active { cursor: grabbing; }
+@media (min-width: 640px) { .wrap-trophy { right: -17%; width: 76%; height: 66%; } } /* scores sit right beside the poster here */
 .overlay-enter { animation: fade 200ms ease-out both; }
 .reveal { display: block; animation: reveal 700ms var(--ease-snap) both; }
 
