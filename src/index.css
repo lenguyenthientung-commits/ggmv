@@ -529,6 +529,16 @@ html[data-symmetry="on"] .movie-grid > article { width: clamp(150px, 19vw, 220px
 .shiba-pet:active .shiba-shut, .shiba-pet:focus-visible .shiba-shut { opacity: 1; animation: none; }
 @media (hover: hover) { .shiba-pet:hover .shiba-shut { opacity: 1; animation: none; } }
 
+/* ---------- Film reel above the ranking; each frame is placed by FilmReel.tsx ---------- */
+.reel-stage { height: 440px; margin-inline: -16px; overflow: hidden; perspective: 1100px; cursor: grab; touch-action: pan-y; user-select: none; -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent); mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent); }
+.reel-stage:active { cursor: grabbing; }
+.reel-coil { position: absolute; left: 50%; top: 50%; transform-style: preserve-3d; }
+.reel-frame { position: absolute; left: -56px; top: -95px; width: 112.5px; height: 190px; padding: 23px 8px; background: radial-gradient(#f3ead8, #f3ead8) 0 6px / 100% 11px no-repeat, radial-gradient(#f3ead8, #f3ead8) 0 173px / 100% 11px no-repeat, #15110f; }
+.reel-frame::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, #15110f 0 4px, transparent 4px 12px, #15110f 12px 16px) 0 0 / 100% 20px no-repeat, repeating-linear-gradient(90deg, #15110f 0 4px, transparent 4px 12px, #15110f 12px 16px) 0 100% / 100% 20px no-repeat; }
+.reel-frame::after { content: ''; position: absolute; inset: 0; background: #15110f; opacity: var(--shade, 0); }
+.reel-frame img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 3px; }
+.reel-frame .witness-sleeve { position: absolute; inset: 23px 8px; }
+
 /* ---------- Premiere: the locked-in film opens on the silver screen ---------- */
 @property --sweep { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @keyframes house-dark { from { background-color: rgb(5 4 3 / 0); } }

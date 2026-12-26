@@ -12,6 +12,7 @@ import { ClassifiedArchive, AchievementHall, EndCard } from './EasterEggs';
 import { computeAverage, countedScores } from '../utils/judging';
 import { foldText } from '../utils/foldText';
 import { RatingModal } from './RatingModal';
+import { FilmReel } from './FilmReel';
 
 // Short archive tags for per-movie stories (the full copy lives in the classified archive)
 const STORY_TAGS: Record<string, string> = {
@@ -182,6 +183,14 @@ export const WatchedArchive: React.FC<WatchedArchiveProps> = ({
         <p className="mb-4 label !text-accent">⌁ {visibleMovies.length} frame(s) escaped the archive.</p>
       )}
 
+      {!query && watchedMovies.length > 2 && (
+        <FilmReel
+          movies={watchedMovies}
+          sleeved={(m) => movieStories(m, eggEvents).some((st) => st.id === 'witness-protection')}
+          onPick={(m) => document.getElementById(`film-${m.id}`)?.scrollIntoView({ block: 'center' })}
+        />
+      )}
+
       {visibleMovies.length > 0 ? (
         <ol className="border-t-[1.5px] border-ink">
           {visibleMovies.map((movie) => {
@@ -191,7 +200,7 @@ export const WatchedArchive: React.FC<WatchedArchiveProps> = ({
             const avgScore = computeAverage(movie);
 
             return (
-              <li key={movie.id} className="grid grid-cols-[auto_1fr] md:grid-cols-[120px_120px_1fr] gap-x-5 md:gap-x-8 gap-y-5 py-8 border-b-[1.5px] border-ink">
+              <li key={movie.id} id={`film-${movie.id}`} className="grid grid-cols-[auto_1fr] md:grid-cols-[120px_120px_1fr] gap-x-5 md:gap-x-8 gap-y-5 py-8 border-b-[1.5px] border-ink">
                 {/* Rank numeral */}
                 <div
                   className={`display leading-[0.8] text-[64px] md:text-[112px] col-start-1 row-start-1 ${
