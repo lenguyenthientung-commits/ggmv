@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import type { Movie } from '../types/cinema';
 import { computeAverage } from '../utils/judging';
 
@@ -8,6 +8,8 @@ const STEP = 20; // degrees between frames: 18 to a turn
 const RISE = 11; // px climbed per frame, so the strip coils instead of closing into a ring
 const RADIUS = FRAME / 2 / Math.tan((STEP / 2) * (Math.PI / 180));
 const REACH = 15; // frames drawn on each side of the front one
+const PACE = 4000; // ms per frame when the strip drifts by itself
+const REST = 2500; // ms it stays put before drifting again
 const SKEW = Math.atan(RISE / FRAME);
 const mod = (n: number, size: number) => ((n % size) + size) % size;
 
@@ -21,8 +23,9 @@ export const FilmReel: React.FC<{ movies: Movie[]; sleeved: (m: Movie) => boolea
   const strip = Array.from({ length: Math.ceil((2 * REACH + 1) / count) }, () => films).flat();
   const stageRef = useRef<HTMLDivElement>(null);
   const coilRef = useRef<HTMLDivElement>(null);
-  const run = useRef({ at: count - 15, to: count - 1, raf: 0, count });
+  const run = useRef({ at: count - 15, to: count - 1, raf: 0, count, timer: 0, drifting: false, seen: false, wound: false, hover: false, paused: false });
   const [front, setFront] = useState(count - 1);
+  const [paused, setPaused] = useState(false);
   run.current.count = count;
 
   // Frames from the front one to frame i, the short way round the loop
@@ -44,11 +47,39 @@ export const FilmReel: React.FC<{ movies: Movie[]; sleeved: (m: Movie) => boolea
     setFront(mod(Math.round(run.current.at), run.current.count));
   };
 
-  // Ease to a frame and stop there; nothing runs while the strip is still
+  const halt = () => {
+    const r = run.current;
+    cancelAnimationFrame(r.raf);
+    clearTimeout(r.timer);
+    r.drifting = false;
+  };
+
+  // Drift slowly while on screen and nobody is touching it
+  const drift = () => {
+    const r = run.current;
+    if (!r.seen || r.hover || r.paused || r.at !== r.to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    halt();
+    r.drifting = true;
+    let before = performance.now();
+    r.raf = requestAnimationFrame(function tick(now) {
+      r.at += Math.min(100, Math.max(0, now - before)) / PACE;
+      r.to = Math.round(r.at);
+      before = now;
+      place();
+      r.raf = requestAnimationFrame(tick);
+    });
+  };
+  const rest = () => {
+    clearTimeout(run.current.timer);
+    run.current.timer = window.setTimeout(drift, REST);
+  };
+  const settle = () => { if (run.current.drifting) rollTo(run.current.at); };
+
+  // Ease to a frame, stop there, then go back to drifting
   const rollTo = (to: number, ms = 130) => {
     const r = run.current;
+    halt();
     r.to = Math.round(to);
-    cancelAnimationFrame(r.raf);
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       r.at = r.to;
       return place();
@@ -57,7 +88,7 @@ export const FilmReel: React.FC<{ movies: Movie[]; sleeved: (m: Movie) => boolea
     r.raf = requestAnimationFrame(function tick(now) {
       r.at += (r.to - r.at) * (1 - Math.exp(-Math.max(0, now - before) / ms));
       before = now;
-      if (Math.abs(r.to - r.at) < 0.002) r.at = r.to;
+      if (Math.abs(r.to - r.at) < 0.002) { r.at = r.to; rest(); }
       else r.raf = requestAnimationFrame(tick);
       place();
     });
@@ -67,12 +98,15 @@ export const FilmReel: React.FC<{ movies: Movie[]; sleeved: (m: Movie) => boolea
   useEffect(() => {
     // The strip winds on to the newest film the first time it is seen
     const seen = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      seen.disconnect();
-      rollTo(run.current.count - 1, 420);
+      const r = run.current;
+      r.seen = entry.isIntersecting;
+      if (!r.seen) return settle();
+      if (r.wound) return rest();
+      r.wound = true;
+      rollTo(r.count - 1, 420);
     }, { threshold: 0.4 });
     seen.observe(stageRef.current!);
-    return () => { seen.disconnect(); cancelAnimationFrame(run.current.raf); };
+    return () => { seen.disconnect(); halt(); };
   }, []);
 
   const grab = (e: React.PointerEvent) => {
@@ -82,7 +116,7 @@ export const FilmReel: React.FC<{ movies: Movie[]; sleeved: (m: Movie) => boolea
     const index = hit ? [...coilRef.current!.children].indexOf(hit) : -1;
     const from = e.clientX, start = r.at;
     let x = from, when = e.timeStamp, speed = 0, dragged = false, tap = true;
-    cancelAnimationFrame(r.raf);
+    halt();
     stage.setPointerCapture(e.pointerId);
     const off = new AbortController();
     stage.addEventListener('pointermove', (m) => {
@@ -110,7 +144,11 @@ export const FilmReel: React.FC<{ movies: Movie[]; sleeved: (m: Movie) => boolea
   const film = films[Math.min(front, count - 1)];
   const score = computeAverage(film);
   return (
-    <div className="mb-10">
+    <div
+      className="relative mb-10"
+      onPointerEnter={() => { run.current.hover = true; settle(); }}
+      onPointerLeave={() => { run.current.hover = false; rest(); }}
+    >
       <div ref={stageRef} className="reel-stage" onPointerDown={grab} aria-hidden="true">
         <div ref={coilRef} className="reel-coil" style={{ transform: `translateZ(${-RADIUS}px) rotateX(-5deg)` }}>
           {strip.map((m, i) => (
@@ -135,6 +173,17 @@ export const FilmReel: React.FC<{ movies: Movie[]; sleeved: (m: Movie) => boolea
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
+      <button
+        className="btn btn-sm absolute right-0 top-0 motion-reduce:hidden"
+        onClick={() => {
+          run.current.paused = !paused;
+          setPaused(!paused);
+          if (paused) rest(); else settle();
+        }}
+        aria-label={paused ? 'Cho cuộn phim tự quay' : 'Dừng cuộn phim tự quay'}
+      >
+        {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+      </button>
     </div>
   );
 };
